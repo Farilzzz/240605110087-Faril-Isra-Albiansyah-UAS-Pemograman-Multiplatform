@@ -10,7 +10,7 @@ import '../model/workout_exercise.dart';
 /// Menggunakan parameterized queries (whereArgs) untuk mencegah SQL injection.
 class DatabaseHelper {
   static const String databaseName = 'local_workout_database.db';
-  static const int databaseVersion = 5;
+  static const int databaseVersion = 6;
   static const String tableName = 'local_workout_logs';
   static const String sessionTableName = 'workout_sessions';
   static const String exerciseTableName = 'workout_exercises';
@@ -69,6 +69,8 @@ class DatabaseHelper {
     WorkoutReminder? reminderService,
   }) : _injectedExecutor = executor,
        _injectedReminder = reminderService;
+
+  Future<DatabaseExecutor> get progressExecutor => _effectiveExecutor;
 
   Future<DatabaseExecutor> get _effectiveExecutor async {
     if (_injectedExecutor != null) {
@@ -148,7 +150,7 @@ class DatabaseHelper {
   }
 
   static Future<void> createProgressTable(DatabaseExecutor db) async {
-    await db.execute("CREATE TABLE IF NOT EXISTS workout_progress (session_id INTEGER PRIMARY KEY, elapsed_seconds INTEGER NOT NULL DEFAULT 0, completed_sets TEXT NOT NULL DEFAULT '{}', FOREIGN KEY(session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE)");
+    await db.execute("CREATE TABLE IF NOT EXISTS workout_progress (session_id INTEGER PRIMARY KEY, elapsed_seconds INTEGER NOT NULL DEFAULT 0, completed_sets TEXT NOT NULL DEFAULT '{}', run_started_at TEXT, progress_status TEXT NOT NULL DEFAULT 'paused', FOREIGN KEY(session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE)");
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -236,6 +238,10 @@ class DatabaseHelper {
       } catch (_) {}
     }
     if (oldVersion < 5 && newVersion >= 5) { await createProgressTable(db); }
+    if (oldVersion == 5 && newVersion >= 6) {
+      await db.execute('ALTER TABLE workout_progress ADD COLUMN run_started_at TEXT');
+      await db.execute("ALTER TABLE workout_progress ADD COLUMN progress_status TEXT NOT NULL DEFAULT 'paused'");
+    }
     if (oldVersion < 4 && newVersion >= 4) {
       await db.execute(
         'ALTER TABLE $sessionTableName ADD COLUMN '

@@ -4,19 +4,22 @@ import '../../model/workout_session.dart';
 import '../../service/exercise_api_service.dart';
 import 'schedule_editor_page.dart';
 import 'active_session_page.dart';
-import 'scheduled_exercise_detail_page.dart';
+import '../../service/workout_progress_service.dart';
+import '../../service/workout_notification_service.dart';
 
 /// Halaman detail untuk melihat seluruh gerakan latihan di dalam satu sesi jadwal / riwayat.
 class SessionDetailPage extends StatefulWidget {
   final int sessionId;
   final DatabaseHelper? databaseHelper;
   final ExerciseApiService? apiService;
+  final WorkoutProgressService? progressService;
 
   const SessionDetailPage({
     super.key,
     required this.sessionId,
     this.databaseHelper,
     this.apiService,
+    this.progressService,
   });
 
   @override
@@ -38,57 +41,6 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
     setState(() {
       _sessionFuture = _db.getSessionById(widget.sessionId);
     });
-  }
-
-  Future<void> _toggleStatus(WorkoutSession session) async {
-    final newStatus = session.isPlanned ? 'completed' : 'planned';
-    final actionLabel = session.isPlanned
-        ? 'Selesaikan'
-        : 'Kembalikan ke Jadwal';
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text('$actionLabel Sesi Latihan?'),
-        content: Text(
-          session.isPlanned
-              ? 'Tandai sesi "${session.title}" telah selesai dilakukan dan simpan ke riwayat?'
-              : 'Kembalikan sesi "${session.title}" ke status Direncanakan?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true && mounted) {
-      final now = DateTime.now().toIso8601String();
-      await _db.updateSessionStatus(
-        session.id!,
-        newStatus,
-        completedAt: newStatus == 'completed' ? now : null,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            newStatus == 'completed'
-                ? 'Sesi latihan ditandai selesai.'
-                : 'Sesi latihan dikembalikan ke jadwal aktif.',
-          ),
-          backgroundColor: Colors.green,
-        ),
-      );
-      _loadSession();
-    }
   }
 
   Future<void> _deleteSession(WorkoutSession session) async {
@@ -153,7 +105,7 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
     final status = session.isCompleted
         ? 'Tidak aktif — sesi selesai'
         : date.isAfter(DateTime.now())
-        ? 'Diaktifkan pada perangkat ini'
+        ? 'Konfigurasi aktif — sedang memeriksa Android'
         : 'Waktu sudah lewat';
     return 'Pengingat: $day • $time\n$status. Pengiriman mengikuti izin dan pengaturan sistem.';
   }
@@ -165,7 +117,7 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Detail Sesi Latihan'),
+        title: const Text('Detail Workout'),
         actions: [
           IconButton(
             tooltip: 'Segarkan',
@@ -254,6 +206,10 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
+                      FutureBuilder<String>(
+                        future: WorkoutNotificationService.instance.inspectStatus(session),
+                        builder: (context, state) => Text(state.data ?? 'Memeriksa izin dan daftar pending Android…', style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                      ),
                       ValueListenableBuilder<String?>(
                         valueListenable: DatabaseHelper.reminderWarning,
                         builder: (context, warning, _) =>
@@ -304,126 +260,25 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
               ),
               const SizedBox(height: 20),
 
-              // Sub-header Daftar Latihan
-              Text(
-                'Daftar Gerakan Latihan',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              ActiveSessionPage(
+                key: ValueKey(
+                  '${session.id}:${session.status}:${session.exercises.hashCode}',
                 ),
+                session: session,
+                databaseHelper: _db,
+                progressService: widget.progressService,
+                embedded: true,
+                onCompleted: _loadSession,
               ),
-              const SizedBox(height: 10),
-
-              if (session.exercises.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      'Tidak ada gerakan yang tercatat dalam sesi ini.',
-                    ),
-                  ),
-                )
-              else
-                ...List.generate(session.exercises.length, (idx) {
-                  final ex = session.exercises[idx];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: ListTile(
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ScheduledExerciseDetailPage(exercise: ex))),
-                      leading: CircleAvatar(
-                        backgroundColor: accentColor.withValues(alpha: 0.2),
-                        child: Text(
-                          '${idx + 1}',
-                          style: TextStyle(
-                            color: accentColor,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      title: Text(
-                        ex.exerciseName,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 4),
-                          Text(
-                            '${ex.sets} set  ×  ${ex.reps} repetisi  •  ${ex.weight > 0 ? "${ex.weight} kg" : "Tanpa Beban"}',
-                            style: TextStyle(
-                              color: accentColor,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          if (ex.targetMuscle != null)
-                            Text(
-                              'Target: ${ex.targetMuscle} • Alat: ${ex.equipment ?? "-"}',
-                              style: const TextStyle(
-                                color: Colors.grey,
-                                fontSize: 12,
-                              ),
-                            ),
-                          if (ex.notes != null && ex.notes!.isNotEmpty)
-                            Text(
-                              'Catatan: ${ex.notes}',
-                              style: TextStyle(
-                                color: theme.colorScheme.onSurfaceVariant,
-                                fontStyle: FontStyle.italic,
-                                fontSize: 12,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-
-              const SizedBox(height: 24),
-
-              // Action Buttons
-              if (session.isPlanned) Padding(padding: const EdgeInsets.only(bottom: 12), child: FilledButton.icon(icon: const Icon(Icons.play_arrow), label: const Text('Mulai / Lanjutkan Workout'), onPressed: () async {
-                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActiveSessionPage(session: session, databaseHelper: _db)));
-                if (mounted) { _loadSession(); }
-              })),
-              if (session.isPlanned)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () => _toggleStatus(session),
-                  icon: const Icon(Icons.check_circle_outline),
-                  label: const Text(
-                    'Tandai Selesai (Simpan ke Riwayat)',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                )
-              else
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () => _toggleStatus(session),
-                  icon: const Icon(Icons.undo),
-                  label: const Text('Kembalikan ke Jadwal Aktif'),
-                ),
-
               const SizedBox(height: 10),
 
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => _editSession(session),
+                      onPressed: session.isCompleted
+                          ? null
+                          : () => _editSession(session),
                       icon: const Icon(Icons.edit_outlined),
                       label: const Text('Edit Jadwal'),
                     ),

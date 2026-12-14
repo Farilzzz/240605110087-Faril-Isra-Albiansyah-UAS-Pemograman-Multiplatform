@@ -6,6 +6,7 @@ import '../../database/database_helper.dart';
 import '../../model/workout_exercise.dart';
 import '../../model/workout_session.dart';
 import '../../service/workout_progress_service.dart';
+import 'scheduled_exercise_detail_page.dart';
 
 class ActiveSessionPage extends StatefulWidget {
   const ActiveSessionPage({
@@ -13,17 +14,20 @@ class ActiveSessionPage extends StatefulWidget {
     required this.session,
     this.databaseHelper,
     this.progressService,
+    this.embedded = false,
+    this.onCompleted,
   });
   final WorkoutSession session;
   final DatabaseHelper? databaseHelper;
   final WorkoutProgressService? progressService;
+  final bool embedded;
+  final VoidCallback? onCompleted;
 
   @override
   State<ActiveSessionPage> createState() => _ActiveSessionPageState();
 }
 
-class _ActiveSessionPageState extends State<ActiveSessionPage>
-    with WidgetsBindingObserver {
+class _ActiveSessionPageState extends State<ActiveSessionPage> {
   late final DatabaseHelper _database;
   late final WorkoutProgressService _service;
   WorkoutProgressTimer _timer = WorkoutProgressTimer();
@@ -58,7 +62,7 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
     _service =
         widget.progressService ??
         WorkoutProgressService(databaseHelper: _database);
-    WidgetsBinding.instance.addObserver(this);
+
     unawaited(_load());
   }
 
@@ -76,6 +80,7 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
       if (!mounted) return;
       _timer = WorkoutProgressTimer(
         initial: Duration(seconds: progress.elapsedSeconds),
+        runStartedAt: _readOnly ? null : progress.runStartedAt,
       );
       _sets.clear();
       for (final entry in progress.completedSets.entries) {
@@ -84,7 +89,6 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted || !_timer.isRunning) return;
         setState(() {});
-        if (_timer.elapsed.inSeconds % 5 == 0) unawaited(_save());
       });
     } catch (_) {
       if (mounted) _error = 'Progres tidak dapat dimuat. Coba lagi.';
@@ -103,7 +107,9 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
       await _service.save(
         WorkoutProgress(
           sessionId: widget.session.id!,
-          elapsedSeconds: _timer.elapsed.inSeconds,
+          elapsedSeconds: _timer.accumulated.inSeconds,
+          runStartedAt: _timer.runStartedAt,
+          progressStatus: _timer.isRunning ? 'running' : 'paused',
           completedSets: _sets,
         ),
       );
@@ -124,15 +130,6 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
     }
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && !_loading) {
-      _timer.pause();
-      if (mounted) setState(() {});
-      unawaited(_save());
-    }
-  }
-
   Future<void> _leave() async {
     if (_leaving || _busy) return;
     if (_ticker == null) {
@@ -146,7 +143,6 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
       return;
     }
     _leaving = true;
-    _timer.pause();
     setState(() {
       _busy = true;
     });
@@ -169,7 +165,6 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
 
   Future<void> _finish() async {
     if (_busy) return;
-    _timer.pause();
     setState(() {
       _busy = true;
     });
@@ -201,6 +196,7 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
       });
       return;
     }
+    _timer.pause();
     if (!await _save()) {
       if (mounted) {
         setState(() {
@@ -217,6 +213,10 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
       );
       if (affected == 0) throw StateError('Sesi tidak ditemukan.');
       if (!mounted) return;
+      if (widget.embedded) {
+        widget.onCompleted?.call();
+        return;
+      }
       setState(() {
         _allowPop = true;
       });
@@ -236,7 +236,6 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     super.dispose();
   }
@@ -246,6 +245,10 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
     final elapsed = _timer.elapsed;
     final duration =
         '${elapsed.inMinutes.toString().padLeft(2, '0')}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}';
+    final content = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _buildContent(context, duration);
+    if (widget.embedded) return content;
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, result) {
@@ -256,105 +259,112 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
           title: const Text('Latihan aktif'),
           leading: BackButton(onPressed: _busy ? null : _leave),
         ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Text(
-                    widget.session.title,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    duration,
-                    style: Theme.of(context).textTheme.displayMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                  Text(
-                    _timer.isRunning
-                        ? 'Waktu aktif berjalan'
-                        : 'Dijeda • waktu latar belakang tidak dihitung',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  if (_error != null)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          children: [
-                            Text(_error!),
-                            TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () async {
-                                      if (_ticker == null) {
-                                        await _load();
-                                      } else {
-                                        await _save();
-                                      }
-                                    },
-                              child: const Text('Coba lagi'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (_ticker != null) ...[
-                    if (!_readOnly)
-                      FilledButton.icon(
-                        onPressed: _busy
-                            ? null
-                            : () async {
-                                if (_timer.isRunning) {
-                                  _timer.pause();
-                                } else {
-                                  _timer.start();
-                                }
-                                setState(() {});
-                                await _save();
-                              },
-                        icon: Icon(
-                          _timer.isRunning ? Icons.pause : Icons.play_arrow,
-                        ),
-                        label: Text(
-                          _timer.isRunning ? 'Jeda' : 'Mulai / Lanjutkan',
-                        ),
-                      ),
-                    const SizedBox(height: 12),
-                    Text('Set selesai: $_done / $_total'),
-                    LinearProgressIndicator(
-                      value: _total == 0 ? 0 : _done / _total,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Repetisi dan beban di bawah adalah target jadwal, bukan hasil aktual.',
-                    ),
-                    if (widget.session.exercises.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('Belum ada gerakan dalam sesi ini.'),
-                      ),
-                    for (var i = 0; i < widget.session.exercises.length; i++)
-                      _exerciseCard(widget.session.exercises[i], i),
-                    if (!_readOnly) ...[
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: _busy ? null : _finish,
-                        child: const Text('Selesaikan latihan'),
-                      ),
-                      TextButton(
-                        onPressed: _busy ? null : _leave,
-                        child: const Text('Simpan dan kembali'),
-                      ),
-                    ],
-                  ],
-                ],
-              ),
+        body: content,
       ),
     );
   }
+
+  Widget _buildContent(BuildContext context, String duration) => ListView(
+    shrinkWrap: widget.embedded,
+    physics: widget.embedded ? const NeverScrollableScrollPhysics() : null,
+    padding: const EdgeInsets.all(20),
+    children: [
+      if (!widget.embedded) Text(
+        widget.session.title,
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const SizedBox(height: 16),
+      Text(
+        duration,
+        style: Theme.of(context).textTheme.displayMedium,
+        textAlign: TextAlign.center,
+      ),
+      Text(
+        _timer.isRunning
+            ? 'Waktu aktif berjalan'
+            : _readOnly
+            ? 'Durasi latihan tersimpan'
+            : 'Dijeda • tekan lanjutkan untuk menghitung waktu',
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 16),
+      if (_error != null)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                Text(_error!),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          if (_ticker == null) {
+                            await _load();
+                          } else {
+                            await _save();
+                          }
+                        },
+                  child: const Text('Coba lagi'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (_ticker != null) ...[
+        if (!_readOnly)
+          FilledButton.icon(
+            onPressed: _busy
+                ? null
+                : () async {
+                    setState(() {
+                      _busy = true;
+                    });
+                    if (_timer.isRunning) {
+                      _timer.pause();
+                    } else {
+                      _timer.start();
+                    }
+                    setState(() {});
+                    await _save();
+                    if (mounted) {
+                      setState(() {
+                        _busy = false;
+                      });
+                    }
+                  },
+            icon: Icon(_timer.isRunning ? Icons.pause : Icons.play_arrow),
+            label: Text(_timer.isRunning ? 'Jeda' : 'Mulai / Lanjutkan'),
+          ),
+        const SizedBox(height: 12),
+        Text('Set selesai: $_done / $_total'),
+        LinearProgressIndicator(value: _total == 0 ? 0 : _done / _total),
+        const SizedBox(height: 12),
+        const Text(
+          'Repetisi dan beban di bawah adalah target jadwal, bukan hasil aktual.',
+        ),
+        if (widget.session.exercises.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Belum ada gerakan dalam sesi ini.'),
+          ),
+        for (var i = 0; i < widget.session.exercises.length; i++)
+          _exerciseCard(widget.session.exercises[i], i),
+        if (!_readOnly) ...[
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _busy ? null : _finish,
+            child: const Text('Selesaikan latihan'),
+          ),
+          if (!widget.embedded)
+            TextButton(
+              onPressed: _busy ? null : _leave,
+              child: const Text('Simpan dan kembali'),
+            ),
+        ],
+      ],
+    ],
+  );
 
   Widget _exerciseCard(WorkoutExercise exercise, int index) {
     final key = _key(exercise, index);
@@ -374,7 +384,21 @@ class _ActiveSessionPageState extends State<ActiveSessionPage>
                 Text(
                   'Target: ${exercise.sets} set × ${exercise.reps} repetisi • ${exercise.weight} kg',
                 ),
-                if (exercise.notes?.isNotEmpty == true) Text(exercise.notes!),
+                if (exercise.notes?.isNotEmpty == true) Text('Catatan: ${exercise.notes}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                TextButton.icon(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (context) => SafeArea(
+                      child: SizedBox(
+                        height: MediaQuery.sizeOf(context).height * .8,
+                        child: ScheduledExerciseDetails(exercise: exercise),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.info_outline),
+                  label: const Text('Detail gerakan'),
+                ),
               ],
             ),
           ),

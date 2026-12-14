@@ -11,6 +11,7 @@ class WorkoutNotificationService implements WorkoutReminder {
   WorkoutNotificationService._();
   static final instance = WorkoutNotificationService._();
   final _plugin = FlutterLocalNotificationsPlugin();
+  final Map<int,String> _failures = {};
   Future<void>? _initializing;
   Future<void> _tail = Future.value();
   void Function(int)? onTap;
@@ -52,6 +53,7 @@ class WorkoutNotificationService implements WorkoutReminder {
         if (id != null) onTap?.call(id);
       },
     );
+    await _android!.createNotificationChannel(const AndroidNotificationChannel('getfit_local_workout', 'Pengingat workout', description: 'Pengingat jadwal latihan lokal', importance: Importance.high));
     final launch = await _plugin.getNotificationAppLaunchDetails();
     if (launch?.didNotificationLaunchApp == true) {
       launchSessionId = parsePayload(launch?.notificationResponse?.payload);
@@ -102,8 +104,10 @@ class WorkoutNotificationService implements WorkoutReminder {
     if (id == null || id <= 0 || id > 2147483647) {
       return 'Jadwal belum memiliki identitas notifikasi yang valid.';
     }
-    await _plugin.cancel(id);
-    if (!session.reminderEnabled || !session.isPlanned) return null;
+    if (!session.reminderEnabled || !session.isPlanned) { await _plugin.cancel(id); return null; }
+    // Do not cancel an overdue inexact alarm that Android has not delivered yet.
+    final alreadyPending = await _plugin.pendingNotificationRequests();
+    if (reminderDate(session, DateTime.now()) == null && alreadyPending.any((p) => p.id == id)) return null;
     final allowed = requestPermission
         ? await this.requestPermission()
         : await _android!.areNotificationsEnabled() ?? false;
@@ -115,6 +119,7 @@ class WorkoutNotificationService implements WorkoutReminder {
     if (date == null) {
       return 'Jadwal tersimpan. Waktu pengingat telah lewat atau tidak valid; pilih waktu mendatang untuk menjadwalkan ulang.';
     }
+    await _plugin.cancel(id);
     await _plugin.zonedSchedule(
       id,
       'Waktunya Workout!',
@@ -135,6 +140,12 @@ class WorkoutNotificationService implements WorkoutReminder {
           UILocalNotificationDateInterpretation.absoluteTime,
       payload: 'workout:$id',
     );
+    final pending = await _plugin.pendingNotificationRequests();
+    if (!pending.any((item) => item.id == id)) {
+      _failures[id] = 'Pengingat gagal: Android tidak mencatat alarm sebagai pending. Simpan ulang dan periksa pengaturan aplikasi.';
+      return _failures[id];
+    }
+    _failures.remove(id);
     return null;
   });
   @override
@@ -143,11 +154,35 @@ class WorkoutNotificationService implements WorkoutReminder {
     await initialize();
     await _plugin.cancel(id);
   });
+  Future<String> inspectStatus(WorkoutSession session) async {
+    if (!session.reminderEnabled) return 'Pengingat dinonaktifkan';
+    if (!session.isPlanned) return 'Pengingat tidak berlaku: workout sudah selesai';
+    if (!supported) return 'Pengingat belum tersedia: hanya didukung pada Android';
+    try {
+      await initialize();
+      if (!(await _android!.areNotificationsEnabled() ?? false)) return 'Pengingat belum mendapat izin notifikasi';
+      final channels = await _android!.getNotificationChannels();
+      if (channels?.any((c) => c.id == 'getfit_local_workout' && c.importance == Importance.none) == true) return 'Channel pengingat diblokir. Aktifkan Pengingat workout di pengaturan notifikasi Android.';
+      if (_failures.containsKey(session.id)) return _failures[session.id]!;
+      final pending = await _plugin.pendingNotificationRequests();
+      if (pending.any((p) => p.id == session.id)) return 'Berhasil didaftarkan pada Android. Waktu kirim dapat tertunda oleh penghemat baterai; status pending bukan bukti sudah diterima.';
+      if (reminderDate(session, DateTime.now()) == null) return 'Pengingat sudah lewat atau tidak berlaku; tidak ada alarm pending';
+      return 'Pengingat belum terdaftar / gagal dijadwalkan. Edit lalu simpan ulang pengingat dan periksa izin.';
+    } catch (error) { return 'Gagal memeriksa penjadwalan: $error'; }
+  }
+
   Future<String?> testNotification() async {
     if (!supported) return 'Notifikasi sistem tersedia pada Android.';
-    if (!await requestPermission()) return 'Izin notifikasi ditolak. Jadwal tetap dapat digunakan; izinkan notifikasi melalui Pengaturan Android.';
-    await _plugin.show(2147483646, 'Waktunya Workout!', 'Notifikasi pengujian GET FIT GYM berhasil dikirim ke sistem Android.', const NotificationDetails(android: AndroidNotificationDetails('getfit_local_workout', 'Pengingat workout', importance: Importance.high, priority: Priority.high, icon: 'ic_stat_workout')));
-    return null;
+    try {
+      if (!await requestPermission()) return 'Izin notifikasi ditolak. Jadwal tetap dapat digunakan; izinkan notifikasi melalui Pengaturan Android.';
+      await _zone();
+      const id = 2147483646;
+      await _plugin.cancel(id);
+      await _plugin.zonedSchedule(id, 'Uji Notifikasi Workout', 'Notifikasi uji terjadwal GET FIT GYM. Ini bukan jadwal workout.', tz.TZDateTime.now(tz.local).add(const Duration(seconds:30)), const NotificationDetails(android: AndroidNotificationDetails('getfit_local_workout', 'Pengingat workout', importance: Importance.high, priority: Priority.high, icon: 'ic_stat_workout')), androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime, payload:'test:workout');
+      final pending = await _plugin.pendingNotificationRequests();
+      if (!pending.any((p) => p.id == id)) return 'Uji gagal: notifikasi tidak tercatat pada daftar pending Android.';
+      return null;
+    } catch (error) { return 'Gagal menjadwalkan notifikasi uji: $error'; }
   }
 
   Future<void> reconcile(List<WorkoutSession> sessions) async {

@@ -4,24 +4,37 @@ import 'package:sqflite/sqflite.dart';
 
 import '../database/database_helper.dart';
 
-/// Monotonic active-time accumulator. Paused/background time is never counted.
+/// Persisted wall-clock segments continue across background, route exits and
+/// process restarts. Manual device-clock changes affect elapsed time: negative
+/// deltas are clamped to zero, never subtracting previously accumulated time.
 class WorkoutProgressTimer {
   WorkoutProgressTimer({
     Duration initial = Duration.zero,
     Duration Function()? clock,
+    DateTime Function()? wallClock,
+    DateTime? runStartedAt,
   }) : _accumulated = initial,
-       _clock = clock {
-    _watch.start();
-  }
+       _clock = clock,
+       _wallClock = wallClock ?? DateTime.now,
+       _started = runStartedAt?.toUtc();
 
-  final Stopwatch _watch = Stopwatch();
   final Duration Function()? _clock;
+  final DateTime Function() _wallClock;
   Duration _accumulated;
-  Duration? _started;
-  Duration get _now => _clock?.call() ?? _watch.elapsed;
+  DateTime? _started;
+  DateTime get _now => _clock == null
+      ? _wallClock().toUtc()
+      : DateTime.fromMicrosecondsSinceEpoch(
+          _clock().inMicroseconds,
+          isUtc: true,
+        );
+  DateTime? get runStartedAt => _started;
+  Duration get accumulated => _accumulated;
   bool get isRunning => _started != null;
-  Duration get elapsed =>
-      _accumulated + (_started == null ? Duration.zero : _now - _started!);
+  Duration get elapsed {
+    final delta = _started == null ? Duration.zero : _now.difference(_started!);
+    return _accumulated + (delta.isNegative ? Duration.zero : delta);
+  }
 
   void start() => _started ??= _now;
   void pause() {
@@ -30,12 +43,14 @@ class WorkoutProgressTimer {
   }
 }
 
-/// Only acknowledged active seconds are restored, always paused after reopening.
+/// Accumulated paused seconds plus an optional running UTC segment.
 /// Set keys are database exercise IDs; indexes are zero based.
 class WorkoutProgress {
   WorkoutProgress({
     required this.sessionId,
     this.elapsedSeconds = 0,
+    this.runStartedAt,
+    this.progressStatus = 'paused',
     Map<String, Set<int>> completedSets = const {},
   }) : completedSets = Map.unmodifiable(
          completedSets.map(
@@ -45,6 +60,8 @@ class WorkoutProgress {
 
   final int sessionId;
   final int elapsedSeconds;
+  final DateTime? runStartedAt;
+  final String progressStatus;
   final Map<String, Set<int>> completedSets;
 
   factory WorkoutProgress.fromMap(Map<String, Object?> row) {
@@ -54,6 +71,10 @@ class WorkoutProgress {
     return WorkoutProgress(
       sessionId: row['session_id'] as int,
       elapsedSeconds: row['elapsed_seconds'] as int? ?? 0,
+      runStartedAt: row['progress_status'] == 'running'
+          ? DateTime.tryParse(row['run_started_at'] as String? ?? '')?.toUtc()
+          : null,
+      progressStatus: row['progress_status'] as String? ?? 'paused',
       completedSets: decoded.map(
         (key, value) => MapEntry(key, (value as List).cast<int>().toSet()),
       ),
@@ -75,7 +96,7 @@ class WorkoutProgressService {
   final DatabaseHelper _helper;
   final DatabaseExecutor? _executor;
   Future<void> _pending = Future<void>.value();
-  Future<DatabaseExecutor> get _db async => _executor ?? await _helper.database;
+  Future<DatabaseExecutor> get _db async => _executor ?? await _helper.progressExecutor;
 
   Future<WorkoutProgress> load(int sessionId) async {
     final rows = await (await _db).query(
@@ -98,19 +119,23 @@ class WorkoutProgressService {
     final next = _pending.then((_) async {
       await (await _db).rawInsert(
         '''
-        INSERT INTO workout_progress (session_id, elapsed_seconds, completed_sets)
-        SELECT ?, ?, ? WHERE EXISTS (
+        INSERT INTO workout_progress (session_id, elapsed_seconds, completed_sets, run_started_at, progress_status)
+        SELECT ?, ?, ?, ?, ? WHERE EXISTS (
           SELECT 1 FROM workout_sessions WHERE id = ? AND status = 'planned'
         )
         ON CONFLICT(session_id) DO UPDATE SET
           elapsed_seconds = excluded.elapsed_seconds,
-          completed_sets = excluded.completed_sets
+          completed_sets = excluded.completed_sets,
+          run_started_at = excluded.run_started_at,
+          progress_status = excluded.progress_status
         WHERE EXISTS (SELECT 1 FROM workout_sessions WHERE id = ? AND status = 'planned')
       ''',
         [
           progress.sessionId,
           progress.elapsedSeconds,
           progress.encodedSets,
+          progress.runStartedAt?.toUtc().toIso8601String(),
+          progress.progressStatus,
           progress.sessionId,
           progress.sessionId,
         ],

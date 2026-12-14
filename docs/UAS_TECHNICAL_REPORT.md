@@ -1,5 +1,17 @@
 # Bahan laporan UAS Pemrograman Multiplatform
 
+## Revisi Detail Workout dan diagnosis pengingat
+Sumber utama revisi: C:/Users/Acer/Documents/Semester 5/Multiplatform/aplikasi_gym. Folder UAS-Multiplatform-GET-FIT-GYM adalah salinan berbeda tanpa dependency notifikasi pada audit; jangan menggunakannya sebagai source build ini. Git publikasi berada di C:/Users/Acer/getfit-uas-publication/240605110087-Faril-Isra-Albiansyah-UAS-Pemograman-Multiplatform.
+
+Detail Workout menggabungkan timer/checklist dan informasi sesi tanpa route workout tambahan. Detail gerakan dibuka pada bottom sheet. Timer menyimpan accumulated elapsed_seconds, run_started_at UTC, progress_status di SQLite versi6. Running terus dihitung di background/keluarhalaman; pause eksplisit menghentikan interval. Negative delta perubahanjam dijepit0; perubahanjam maju dapat meningkatkan durasi, bukan jammonotoniklintasreboot. Hanya simpanan yang berhasil diakui bertahan setelah crash. Migrasi4->6 membuat tabelprogress;5->6 menambah2kolom, tidak menghapus data.
+
+Pengingat: detailbooleanlama bukanbuktiOSschedule. Kini inspectStatus memeriksa izin,channelblocked,pending/error/waktulewat. UjiNotifikasi memakai zonedSchedule30detik + pemeriksaanpending, bukan showlangsung. InexactAllowWhileIdle dapat terlambat dan tidak menjamin30detik tepat. Tidak meminta exactalarm. Rekonsiliasi tidak membatalkan alarmoverdueyangmasihpending. Ini memperbaiki jalurkegagalan kode, bukan buktipenyebabPushDay16.00diHP. Logperangkat belum tersedia; notifikasi fisik tetapBELUMterverifikasi.
+
+Cara uji: Pengaturan -> Uji Notifikasi30detik -> izinkan -> pastikan pesantercatatpending -> Home/lockscreen -> tunggu (dapatditundaDoze). Bedakan swiperecents danForceStop. Untuk timer: MulaiWorkouts -> tunggu -> Home/tutupnormal -> bukaDetailWorkout -> waktu bertambah -> Jeda -> tunggu -> tidakbertambah -> lanjut -> selesaikandengan konfirmasi -> sejarahreadonly. Jangan uninstallaplikasidatapribadi; applicationId sama dengan projectgymlain.
+
+Verifikasi revisiterakhir: flutterpubgetexit0,flutteranalyzeNoissuesfound,223tests passed,flutterbuildapkdebugberhasil. WarningtoolchainGradle/AGP/Kotlinmendatang tetapada. Pengujianotomatis bukan buktipenerimaannotifikasifisik. Tidak ada screenshot dibuat.
+
+
 Faril Isra Albiansyah — 240605110087 — Kelas A
 
 ## BAB I PENDAHULUAN

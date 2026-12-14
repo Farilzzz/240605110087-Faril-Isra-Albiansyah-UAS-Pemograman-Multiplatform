@@ -5,13 +5,20 @@ import '../../model/workout_exercise.dart';
 import '../../model/exercise_api_model.dart';
 import '../widgets/exercise_gif_preview.dart';
 
-class ScheduledExerciseDetailPage extends StatefulWidget {
+class ScheduledExerciseDetailPage extends StatelessWidget {
   final WorkoutExercise exercise;
   const ScheduledExerciseDetailPage({super.key, required this.exercise});
   @override
-  State<ScheduledExerciseDetailPage> createState() => _ScheduledExerciseDetailPageState();
+  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Detail Gerakan')), body: ScheduledExerciseDetails(exercise: exercise));
 }
-class _ScheduledExerciseDetailPageState extends State<ScheduledExerciseDetailPage> {
+
+class ScheduledExerciseDetails extends StatefulWidget {
+  final WorkoutExercise exercise;
+  const ScheduledExerciseDetails({super.key, required this.exercise});
+  @override
+  State<ScheduledExerciseDetails> createState() => _ScheduledExerciseDetailPageState();
+}
+class _ScheduledExerciseDetailPageState extends State<ScheduledExerciseDetails> {
   late Future<ExerciseApiModel?> _future;
   @override
   void initState() { super.initState(); _future = _load(); }
@@ -33,9 +40,9 @@ class _ScheduledExerciseDetailPageState extends State<ScheduledExerciseDetailPag
   @override
   Widget build(BuildContext context) {
     final ex=widget.exercise;
-    return Scaffold(appBar:AppBar(title:const Text('Detail Gerakan')),body:ListView(padding:const EdgeInsets.all(20),children:[
+    return ListView(padding:const EdgeInsets.all(20),children:[
       Text(ex.exerciseName,style:Theme.of(context).textTheme.headlineSmall),
-      Text('${ex.sets} set × ${ex.reps} repetisi · ${ex.weight} kg'),
+      Text('${ex.sets} set × ${ex.reps} repetisi · ${ex.weight == 0 ? 'Tanpa beban tambahan' : '${ex.weight} kg beban tambahan'}'),
       if(ex.targetMuscle!=null) Text('Target: ${ex.targetMuscle}'),
       if(ex.equipment!=null) Text('Alat: ${ex.equipment}'),
       if(ex.notes?.isNotEmpty==true) Text('Catatan: ${ex.notes}'),
@@ -47,6 +54,6 @@ class _ScheduledExerciseDetailPageState extends State<ScheduledExerciseDetailPag
         if(item==null) return const Text('Gerakan manual: GIF dan instruksi dari API tidak tersedia. Gunakan catatan yang Anda simpan.');
         return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[ExerciseGifPreview(gifUrl:item.gifUrl),const SizedBox(height:16),Text('Instruksi',style:Theme.of(context).textTheme.titleLarge),for(var i=0;i<item.instructions.length;i++) Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text('${i+1}. ${item.instructions[i]}')),const Text('Sumber: ExerciseDB OSS')]);
       })
-    ]));
+    ]);
   }
 }

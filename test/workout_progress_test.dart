@@ -32,6 +32,8 @@ class ProgressExecutor implements DatabaseExecutor {
       'session_id': arguments![0],
       'elapsed_seconds': arguments[1],
       'completed_sets': arguments[2],
+      'run_started_at': arguments[3],
+      'progress_status': arguments[4],
     };
     return 1;
   }
@@ -49,6 +51,40 @@ const session = WorkoutSession(
 );
 
 void main() {
+  test('backward wall clock cannot subtract accumulated seconds', () {
+    final started = DateTime.utc(2026, 12, 14);
+    final timer = WorkoutProgressTimer(
+      initial: const Duration(seconds: 12),
+      runStartedAt: started,
+      wallClock: () => started.subtract(const Duration(hours: 1)),
+    );
+    expect(timer.elapsed.inSeconds, 12);
+    timer.pause();
+    expect(timer.accumulated.inSeconds, 12);
+    expect(timer.runStartedAt, isNull);
+  });
+  test('running UTC snapshot restores wall time after reopening', () async {
+    final executor = ProgressExecutor();
+    final started = DateTime.utc(2026, 12, 14, 10);
+    await WorkoutProgressService(executor: executor).save(
+      WorkoutProgress(
+        sessionId: 9,
+        elapsedSeconds: 65,
+        runStartedAt: started,
+        progressStatus: 'running',
+      ),
+    );
+    final restored = await WorkoutProgressService(executor: executor).load(9);
+    expect(restored.runStartedAt, started);
+    expect(restored.progressStatus, 'running');
+    final timer = WorkoutProgressTimer(
+      initial: Duration(seconds: restored.elapsedSeconds),
+      runStartedAt: restored.runStartedAt,
+      wallClock: () => started.add(const Duration(seconds: 30)),
+    );
+    expect(timer.elapsed.inSeconds, 95);
+    expect(timer.isRunning, isTrue);
+  });
   test('snapshot reload preserves elapsed seconds and checked sets', () async {
     final executor = ProgressExecutor();
     final service = WorkoutProgressService(executor: executor);
@@ -109,32 +145,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Open'), findsOneWidget);
   });
-  testWidgets('background pauses timer and reopening restores saved seconds', (
-    tester,
-  ) async {
-    final executor = ProgressExecutor()
-      ..row = {'session_id': 9, 'elapsed_seconds': 65, 'completed_sets': '{}'};
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ActiveSessionPage(
-          session: session,
-          progressService: WorkoutProgressService(executor: executor),
+  testWidgets(
+    'background leaves persisted timer running without periodic writes',
+    (tester) async {
+      final executor = ProgressExecutor()
+        ..row = {
+          'session_id': 9,
+          'elapsed_seconds': 65,
+          'completed_sets': '{}',
+        };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ActiveSessionPage(
+            session: session,
+            progressService: WorkoutProgressService(executor: executor),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('01:05'), findsOneWidget);
-    await tester.tap(find.text('Mulai / Lanjutkan'));
-    await tester.pump(const Duration(seconds: 3));
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump();
-    final saved = executor.row!['elapsed_seconds'];
-    await tester.pump(const Duration(seconds: 10));
-    expect(executor.row!['elapsed_seconds'], saved);
-    expect(find.text('Mulai / Lanjutkan'), findsOneWidget);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('01:05'), findsOneWidget);
+      await tester.tap(find.text('Mulai / Lanjutkan'));
+      await tester.pump(const Duration(seconds: 3));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      final writes = executor.writes;
+      await tester.pump(const Duration(seconds: 10));
+      expect(executor.writes, writes);
+      expect(executor.row!['elapsed_seconds'], 65);
+      expect(executor.row!['progress_status'], 'running');
+      expect(
+        DateTime.tryParse(executor.row!['run_started_at'] as String),
+        isNotNull,
+      );
+      expect(find.text('Jeda'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'active page checks sets and warns before incomplete completion',
     (tester) async {
@@ -153,7 +200,7 @@ void main() {
       await tester.tap(find.byType(CheckboxListTile).first);
       await tester.pumpAndSettle();
       expect(executor.row!['completed_sets'], '{"3":[0]}');
-      await tester.ensureVisible(find.text('Selesaikan latihan'));
+      await tester.scrollUntilVisible(find.text('Selesaikan latihan'), 200);
       await tester.tap(find.text('Selesaikan latihan'));
       await tester.pumpAndSettle();
       expect(find.textContaining('belum dicentang'), findsOneWidget);

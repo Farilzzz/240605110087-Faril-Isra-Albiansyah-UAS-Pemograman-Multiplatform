@@ -473,14 +473,14 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Detail Sesi Latihan'), findsOneWidget);
+          expect(find.text('Detail Workout'), findsOneWidget);
           expect(find.text('Program Latihan Kekuatan Komprehensif Semester 5 Target Hipertrofi Ekstrem 2026'), findsOneWidget);
           await tester.scrollUntilVisible(find.text('Barbell Romanian Deadlift with Resistance Band Tension'), 150, maxScrolls: 200, scrollable: find.byType(Scrollable).first);
           expect(find.text('Barbell Romanian Deadlift with Resistance Band Tension'), findsOneWidget);
           await tester.scrollUntilVisible(find.text('Hanging Knees-to-Elbows Abdominal Core Contraction'), 200, maxScrolls: 200, scrollable: find.byType(Scrollable).first);
           expect(find.text('Hanging Knees-to-Elbows Abdominal Core Contraction'), findsOneWidget);
           await tester.scrollUntilVisible(find.text('Hapus Sesi'), 200, maxScrolls: 200, scrollable: find.byType(Scrollable).first);
-          expect(find.text('Tandai Selesai (Simpan ke Riwayat)'), findsOneWidget);
+          expect(find.text('Tandai Selesai (Simpan ke Riwayat)'), findsNothing);
           expect(find.text('Edit Jadwal'), findsOneWidget);
           expect(find.text('Hapus Sesi'), findsOneWidget);
         });
@@ -511,8 +511,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(find.text('Kembalikan ke Jadwal Aktif'), 200, maxScrolls: 200, scrollable: find.byType(Scrollable).first);
-      expect(find.text('Kembalikan ke Jadwal Aktif'), findsOneWidget);
+      expect(find.text('Kembalikan ke Jadwal Aktif'), findsNothing);
+      expect(find.text('Detail Workout'), findsOneWidget);
     });
   });
 

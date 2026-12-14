@@ -60,11 +60,11 @@ class SettingsPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const Text('Preferensi disimpan di perangkat. Beban latihan tetap dalam kilogram.'),
-          Card(child: ListTile(leading: const Icon(Icons.notifications_active), title: const Text('Tes notifikasi sistem'), subtitle: const Text('Mengirim notifikasi Android dan meminta izin bila diperlukan.'), onTap: () async {
+          Card(child: ListTile(leading: const Icon(Icons.notifications_active), title: const Text('Uji Notifikasi — 30 detik'), subtitle: const Text('Menjadwalkan uji sekitar 30 detik; Android dapat menunda alarm inexact. Periksa panel notifikasi.'), onTap: () async {
             String? warning;
             try { warning = await WorkoutNotificationService.instance.testNotification(); }
             catch (_) { warning = 'Notifikasi belum dapat dikirim. Periksa izin dan coba lagi.'; }
-            if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning ?? 'Permintaan notifikasi dikirim. Periksa panel notifikasi Android.'))); }
+            if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning ?? 'Uji tercatat pada pending Android untuk sekitar 30 detik mendatang. Penghemat baterai dapat menunda pengiriman.'))); }
           })),
           const SizedBox(height: 24),
           Text(

@@ -199,7 +199,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('Diaktifkan pada perangkat ini'),
+        find.textContaining('Konfigurasi aktif'),
         findsOneWidget,
       );
       expect(
