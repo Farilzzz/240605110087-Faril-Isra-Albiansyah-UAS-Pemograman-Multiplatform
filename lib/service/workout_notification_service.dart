@@ -143,6 +143,13 @@ class WorkoutNotificationService implements WorkoutReminder {
     await initialize();
     await _plugin.cancel(id);
   });
+  Future<String?> testNotification() async {
+    if (!supported) return 'Notifikasi sistem tersedia pada Android.';
+    if (!await requestPermission()) return 'Izin notifikasi ditolak. Jadwal tetap dapat digunakan; izinkan notifikasi melalui Pengaturan Android.';
+    await _plugin.show(2147483646, 'Waktunya Workout!', 'Notifikasi pengujian GET FIT GYM berhasil dikirim ke sistem Android.', const NotificationDetails(android: AndroidNotificationDetails('getfit_local_workout', 'Pengingat workout', importance: Importance.high, priority: Priority.high, icon: 'ic_stat_workout')));
+    return null;
+  }
+
   Future<void> reconcile(List<WorkoutSession> sessions) async {
     if (!supported) return;
     await initialize();

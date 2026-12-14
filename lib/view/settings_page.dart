@@ -1,5 +1,6 @@
 import 'package:aplikasi_gym/service/theme_preference_service.dart';
-import 'package:aplikasi_gym/view/local_workout/local_workout_history_page.dart';
+import '../service/workout_notification_service.dart';
+import '../view/schedule/schedule_history_page.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -12,20 +13,20 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final preferences = service ?? Get.find<ThemePreferenceService>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('Pengaturan')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          Text('Appearance', style: Theme.of(context).textTheme.titleLarge),
+          Text('Tampilan', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
           Card(
             child: Obx(
               () => SwitchListTile(
-                title: const Text('Dark Mode'),
+                title: const Text('Mode Gelap'),
                 subtitle: Text(
                   preferences.isSaving.value
-                      ? 'Saving preference…'
-                      : 'Saved on this device (SharedPreferences)',
+                      ? 'Menyimpan preferensi…'
+                      : 'Pilihan tema tersimpan di perangkat',
                 ),
                 secondary: const Icon(Icons.dark_mode_outlined),
                 value: preferences.isDarkMode.value,
@@ -38,7 +39,7 @@ class SettingsPage extends StatelessWidget {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text(
-                                'Unable to save theme. Please try again.',
+                                'Gagal menyimpan tema. Silakan coba lagi.',
                               ),
                             ),
                           );
@@ -52,16 +53,22 @@ class SettingsPage extends StatelessWidget {
                 ? const Padding(
                     padding: EdgeInsets.only(top: 12),
                     child: Text(
-                      'Could not read the saved theme. Using Dark Mode until a new preference is saved.',
+                      'Could not read the saved theme. Using Mode Gelap until a new preference is saved.',
                     ),
                   )
                 : const SizedBox.shrink(),
           ),
           const SizedBox(height: 16),
-          const Text('Display preference only. Workout weights remain in kg.'),
+          const Text('Preferensi disimpan di perangkat. Beban latihan tetap dalam kilogram.'),
+          Card(child: ListTile(leading: const Icon(Icons.notifications_active), title: const Text('Tes notifikasi sistem'), subtitle: const Text('Mengirim notifikasi Android dan meminta izin bila diperlukan.'), onTap: () async {
+            String? warning;
+            try { warning = await WorkoutNotificationService.instance.testNotification(); }
+            catch (_) { warning = 'Notifikasi belum dapat dikirim. Periksa izin dan coba lagi.'; }
+            if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning ?? 'Permintaan notifikasi dikirim. Periksa panel notifikasi Android.'))); }
+          })),
           const SizedBox(height: 24),
           Text(
-            'Data Persistence (UTS)',
+            'Pengingat Workout',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 12),
@@ -71,10 +78,10 @@ class SettingsPage extends StatelessWidget {
                 Icons.storage_outlined,
                 color: Color(0xFF00D7E6),
               ),
-              title: const Text('Riwayat Latihan Lokal'),
-              subtitle: const Text('Tersimpan di SQLite (lokal di perangkat)'),
+              title: const Text('Atur pengingat pada jadwal'),
+              subtitle: const Text('Buka jadwal, pilih Edit, aktifkan pengingat lalu tentukan jam.'),
               trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-              onTap: () => Get.to(() => const LocalWorkoutHistoryPage()),
+              onTap: () => Get.to(() => const ScheduleHistoryPage()),
             ),
           ),
         ],

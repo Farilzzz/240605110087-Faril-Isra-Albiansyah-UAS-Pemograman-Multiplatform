@@ -3,6 +3,8 @@ import '../../database/database_helper.dart';
 import '../../model/workout_session.dart';
 import '../../service/exercise_api_service.dart';
 import 'schedule_editor_page.dart';
+import 'active_session_page.dart';
+import 'scheduled_exercise_detail_page.dart';
 
 /// Halaman detail untuk melihat seluruh gerakan latihan di dalam satu sesi jadwal / riwayat.
 class SessionDetailPage extends StatefulWidget {
@@ -329,6 +331,7 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListTile(
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ScheduledExerciseDetailPage(exercise: ex))),
                       leading: CircleAvatar(
                         backgroundColor: accentColor.withValues(alpha: 0.2),
                         child: Text(
@@ -380,6 +383,10 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
               const SizedBox(height: 24),
 
               // Action Buttons
+              if (session.isPlanned) Padding(padding: const EdgeInsets.only(bottom: 12), child: FilledButton.icon(icon: const Icon(Icons.play_arrow), label: const Text('Mulai / Lanjutkan Workout'), onPressed: () async {
+                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActiveSessionPage(session: session, databaseHelper: _db)));
+                if (mounted) { _loadSession(); }
+              })),
               if (session.isPlanned)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(

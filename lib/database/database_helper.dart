@@ -10,7 +10,7 @@ import '../model/workout_exercise.dart';
 /// Menggunakan parameterized queries (whereArgs) untuk mencegah SQL injection.
 class DatabaseHelper {
   static const String databaseName = 'local_workout_database.db';
-  static const int databaseVersion = 4;
+  static const int databaseVersion = 5;
   static const String tableName = 'local_workout_logs';
   static const String sessionTableName = 'workout_sessions';
   static const String exerciseTableName = 'workout_exercises';
@@ -97,7 +97,7 @@ class DatabaseHelper {
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
-      onCreate: _onCreate,
+      onCreate: (db, version) async { await _onCreate(db, version); await createProgressTable(db); },
       onUpgrade: _onUpgrade,
     );
   }
@@ -145,6 +145,10 @@ class DatabaseHelper {
         FOREIGN KEY ($columnExSessionId) REFERENCES $sessionTableName ($columnSessionId) ON DELETE CASCADE
       )
     ''');
+  }
+
+  static Future<void> createProgressTable(DatabaseExecutor db) async {
+    await db.execute("CREATE TABLE IF NOT EXISTS workout_progress (session_id INTEGER PRIMARY KEY, elapsed_seconds INTEGER NOT NULL DEFAULT 0, completed_sets TEXT NOT NULL DEFAULT '{}', FOREIGN KEY(session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE)");
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -231,6 +235,7 @@ class DatabaseHelper {
         }
       } catch (_) {}
     }
+    if (oldVersion < 5 && newVersion >= 5) { await createProgressTable(db); }
     if (oldVersion < 4 && newVersion >= 4) {
       await db.execute(
         'ALTER TABLE $sessionTableName ADD COLUMN '

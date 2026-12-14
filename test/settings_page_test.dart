@@ -45,7 +45,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Dark Mode'), findsOneWidget);
+    expect(find.text('Mode Gelap'), findsOneWidget);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(service.isDarkMode.value, isFalse);
@@ -74,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Unable to save theme. Please try again.'),
+      find.text('Gagal menyimpan tema. Silakan coba lagi.'),
       findsOneWidget,
     );
     expect(service.isDarkMode.value, isTrue);

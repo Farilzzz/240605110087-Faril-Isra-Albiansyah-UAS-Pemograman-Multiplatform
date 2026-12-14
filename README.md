@@ -42,3 +42,11 @@ Panduan HP: docs/UAS_MANUAL_TEST.md. Bahan laporan implementasi: docs/UAS_TECHNI
 
 Repository UTS referensi: https://github.com/Farilzzz/UTS-Pemrograman-Multiplatform-GET-FIT-GYM
 Repository ini berisi snapshot source UAS dengan root commit baru, bukan salinan riwayat Git UTS. Repository UTS tidak diubah. Build/cache, database runtime dan konfigurasi lokal tidak dipublikasikan.
+
+## Penyempurnaan workout tracker
+
+- Pengaturan menyediakan Tes notifikasi sistem Android dan akses pengingat jadwal. Menu teknis Data Persistence (UTS) dihapus dari tampilan, tanpa menghapus data lokal lama.
+- Detail jadwal menyediakan Mulai/Lanjutkan Workout dengan timer aktif, jeda, checklist set dan penyimpanan progres SQLite. Waktu background dijeda; pemulihan memakai snapshot terakhir yang berhasil disimpan, bukan jaminan pemulihan setelah crash mendadak.
+- Gerakan jadwal dapat diketuk untuk rincian lokal dan GIF/instruksi API berdasarkan ID latihan. Jika offline atau respons gagal, tampilkan pesan retry; gerakan manual tidak diberi media buatan.
+- SQLite versi5 menambahkan workout_progress secara aditif, tanpa menghapus jadwal/riwayat. Timer bukan device capability tambahan.
+- Verifikasi revisi terbaru: flutter analyze tanpa issue,217pengujian lulus,buildAPKdebugberhasil. Build masih memberi warning dukungan toolchain Gradle/AGP/Kotlin mendatang. Notifikasi fisik/background dan detailAPIonline tetap perlu diuji pada HP.

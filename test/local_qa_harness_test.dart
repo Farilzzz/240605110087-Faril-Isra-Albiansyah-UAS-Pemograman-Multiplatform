@@ -141,7 +141,7 @@ void main() {
 
       // Verify SettingsPage is now visible
       expect(find.byType(SettingsPage), findsOneWidget);
-      expect(find.text('Dark Mode'), findsOneWidget);
+      expect(find.text('Mode Gelap'), findsOneWidget);
 
       // Toggle Dark Mode
       final switchFinder = find.byType(Switch);

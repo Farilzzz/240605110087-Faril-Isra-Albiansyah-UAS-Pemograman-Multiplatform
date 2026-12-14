@@ -32,8 +32,8 @@ class MigrationRecordingDb implements DatabaseExecutor {
 }
 
 void main() {
-  test('databaseVersion is 4 and columnExerciseId is exercise_id', () {
-    expect(DatabaseHelper.databaseVersion, 4);
+  test('databaseVersion is 5 and columnExerciseId is exercise_id', () {
+    expect(DatabaseHelper.databaseVersion, 5);
     expect(DatabaseHelper.columnExerciseId, 'exercise_id');
   });
 

@@ -52,9 +52,9 @@ void main() {
         await tester.tap(find.byType(Switch));
         await tester.pumpAndSettle();
         expect(service.isDarkMode.value, isFalse);
-        await tester.scrollUntilVisible(find.text('Riwayat Latihan Lokal'), 100);
+        await tester.scrollUntilVisible(find.text('Atur pengingat pada jadwal'), 100);
         await tester.pumpAndSettle();
-        expect(find.text('Riwayat Latihan Lokal').hitTestable(), findsOneWidget);
+        expect(find.text('Atur pengingat pada jadwal').hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
