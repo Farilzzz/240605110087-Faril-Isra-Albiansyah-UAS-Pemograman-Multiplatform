@@ -1,0 +1,44 @@
+# GET FIT GYM — UAS Pemrograman Multiplatform
+
+Nama: Faril Isra Albiansyah
+NIM: 240605110087
+Kelas: A
+
+Aplikasi Flutter untuk katalog latihan gym, jadwal multi-gerakan dan riwayat latihan lokal. Ini kelanjutan aplikasi UTS, bukan aplikasi baru dari nol.
+
+## Kelanjutan UTS ke UAS
+
+UTS mempertahankan ExerciseDB OSS API, pencarian/filter, detail GIF dan instruksi, jadwal dengan set/repetisi/berat/catatan, riwayat SQLite serta tema Dark/Light tersimpan di SharedPreferences. Pengambilan API dan operasi persistence menggunakan Future/async/await.
+
+UAS menambahkan satu device capability: notifikasi lokal Android. Pengingat opsional menyatu pada form jadwal; edit memperbarui notifikasi dengan ID yang sama, sedangkan menonaktifkan, menghapus atau menyelesaikan jadwal membatalkannya. Isi pesan memakai nama jadwal aktual. Izin ditolak tidak menghalangi penyimpanan jadwal. SQLite versi4 menambah konfigurasi pengingat dengan migrasi aditif tanpa menghapus data lama.
+
+Tidak memakai Firebase sebagai database aktif. Katalog dan GIF baru membutuhkan internet; penyimpanan jadwal, riwayat dan preferensi bersifat lokal.
+
+## Teknologi
+Flutter/Dart (Dart ^3.10.1), GetX, HTTP, ExerciseDB OSS API, sqflite, path, SharedPreferences, flutter_local_notifications18.0.1 dan timezone0.9.4. Notifikasi memakai inexactAllowWhileIdle tanpa izin exact alarm; waktu pengiriman dapat dipengaruhi penghemat baterai Android.
+
+## Menjalankan
+Siapkan Flutter SDK yang sesuai, Android SDK/JDK, perangkat atau emulator Android dan internet untuk dependency/API.
+
+```bash
+git clone https://github.com/Farilzzz/240605110087-Faril-Isra-Albiansyah-UAS-Pemograman-Multiplatform.git
+cd 240605110087-Faril-Isra-Albiansyah-UAS-Pemograman-Multiplatform
+flutter pub get
+flutter run
+```
+
+Windows mungkin memerlukan Developer Mode untuk symlink plugin. Application ID com.example.aplikasi_gym sama dengan beberapa project gym lain: jangan menginstal di atas aplikasi berisi data penting tanpa backup.
+
+## Pengujian
+Verifikasi source UAS terakhir: flutter analyze tanpa issue,210pengujian otomatis lulus, APK debug berhasil dibangun. Notifikasi fisik/background/reboot/ketukan notifikasi belum diverifikasi pada perangkat. Force Stop dapat memblokir alarm sampai aplikasi dibuka kembali. Tidak ada klaim seluruh platform sudah diuji.
+
+```bash
+flutter analyze
+flutter test
+flutter build apk --debug
+```
+
+Panduan HP: docs/UAS_MANUAL_TEST.md. Bahan laporan implementasi: docs/UAS_TECHNICAL_REPORT.md. Tidak ada screenshot atau hasil pengujian perangkat yang direkayasa.
+
+Repository UTS referensi: https://github.com/Farilzzz/UTS-Pemrograman-Multiplatform-GET-FIT-GYM
+Repository ini berisi snapshot source UAS dengan root commit baru, bukan salinan riwayat Git UTS. Repository UTS tidak diubah. Build/cache, database runtime dan konfigurasi lokal tidak dipublikasikan.
