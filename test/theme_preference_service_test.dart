@@ -10,11 +10,28 @@ class _FailingThemePreferenceStore implements ThemePreferenceStore {
   Future<bool> writeDarkMode(bool isDarkMode) async => false;
 }
 
+class _ReadFailureStore implements ThemePreferenceStore {
+  @override
+  Future<bool?> readDarkMode() async => throw StateError('read failed');
+
+  @override
+  Future<bool> writeDarkMode(bool isDarkMode) async => true;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   tearDown(() async {
     await SharedPreferences.getInstance().then((prefs) => prefs.clear());
+  });
+
+  test('successful save clears a previous load warning', () async {
+    SharedPreferences.setMockInitialValues({});
+    final service = ThemePreferenceService(store: _ReadFailureStore());
+    await service.load();
+    expect(service.loadFailed.value, isTrue);
+    expect(await service.setDarkMode(false), isTrue);
+    expect(service.loadFailed.value, isFalse);
   });
 
   test('loads dark mode by default from SharedPreferences', () async {

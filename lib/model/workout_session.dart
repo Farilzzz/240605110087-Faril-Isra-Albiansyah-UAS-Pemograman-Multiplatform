@@ -5,6 +5,7 @@ import 'workout_exercise.dart';
 /// Dipetakan ke tabel SQLite `workout_sessions`.
 class WorkoutSession {
   final int? id;
+  final int? scheduleOriginId;
   final String title;
   final String scheduledDate;
   final String status; // 'planned' atau 'completed'
@@ -14,10 +15,14 @@ class WorkoutSession {
 
   /// Local ISO-8601 wall-clock time; no UTC suffix or offset.
   final String? reminderAt;
+  final String? consumedReminderAt;
+  bool get reminderConsumed =>
+      reminderAt != null && reminderAt == consumedReminderAt;
   final List<WorkoutExercise> exercises;
 
   const WorkoutSession({
     this.id,
+    this.scheduleOriginId,
     required this.title,
     required this.scheduledDate,
     this.status = 'planned',
@@ -25,6 +30,7 @@ class WorkoutSession {
     this.completedAt,
     this.reminderEnabled = false,
     this.reminderAt,
+    this.consumedReminderAt,
     this.exercises = const [],
   });
 
@@ -72,16 +78,22 @@ class WorkoutSession {
     );
   }
 
+  bool get isActive => status == 'active';
   bool get isPlanned => status == 'planned';
   bool get isCompleted => status == 'completed';
   int get exerciseCount => exercises.length;
 
-  String get statusLabel => isCompleted ? 'Selesai' : 'Direncanakan';
+  String get statusLabel => isCompleted
+      ? 'Selesai'
+      : isActive
+      ? 'Sedang latihan'
+      : 'Direncanakan';
 
   /// Konversi ke Map untuk tabel SQLite `workout_sessions`.
   Map<String, dynamic> toMap() {
     return {
       if (id != null) 'id': id,
+      'schedule_origin_id': scheduleOriginId,
       'title': title,
       'scheduled_date': scheduledDate,
       'status': status,
@@ -89,6 +101,7 @@ class WorkoutSession {
       'completed_at': completedAt,
       'reminder_enabled': reminderEnabled ? 1 : 0,
       'reminder_at': reminderAt,
+      'consumed_reminder_at': consumedReminderAt,
     };
   }
 
@@ -99,6 +112,7 @@ class WorkoutSession {
   }) {
     return WorkoutSession(
       id: map['id'] as int?,
+      scheduleOriginId: map['schedule_origin_id'] as int?,
       title: map['title'] as String? ?? '',
       scheduledDate: map['scheduled_date'] as String? ?? '',
       status: map['status'] as String? ?? 'planned',
@@ -106,6 +120,7 @@ class WorkoutSession {
       completedAt: map['completed_at'] as String?,
       reminderEnabled: map['reminder_enabled'] == 1,
       reminderAt: map['reminder_at'] as String?,
+      consumedReminderAt: map['consumed_reminder_at'] as String?,
       exercises: List.unmodifiable(exercises),
     );
   }
@@ -123,6 +138,8 @@ class WorkoutSession {
   }) {
     return WorkoutSession(
       id: id ?? this.id,
+      scheduleOriginId: scheduleOriginId,
+      consumedReminderAt: consumedReminderAt,
       title: title ?? this.title,
       scheduledDate: scheduledDate ?? this.scheduledDate,
       status: status ?? this.status,

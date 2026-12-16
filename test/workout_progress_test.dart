@@ -44,6 +44,7 @@ class ProgressExecutor implements DatabaseExecutor {
 
 const session = WorkoutSession(
   id: 9,
+  status: 'active',
   title: 'Latihan',
   scheduledDate: '2026-12-14',
   createdAt: '2026-12-14',

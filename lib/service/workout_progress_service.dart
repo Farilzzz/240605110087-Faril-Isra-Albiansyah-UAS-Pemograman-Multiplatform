@@ -96,7 +96,8 @@ class WorkoutProgressService {
   final DatabaseHelper _helper;
   final DatabaseExecutor? _executor;
   Future<void> _pending = Future<void>.value();
-  Future<DatabaseExecutor> get _db async => _executor ?? await _helper.progressExecutor;
+  Future<DatabaseExecutor> get _db async =>
+      _executor ?? await _helper.progressExecutor;
 
   Future<WorkoutProgress> load(int sessionId) async {
     final rows = await (await _db).query(
@@ -121,14 +122,14 @@ class WorkoutProgressService {
         '''
         INSERT INTO workout_progress (session_id, elapsed_seconds, completed_sets, run_started_at, progress_status)
         SELECT ?, ?, ?, ?, ? WHERE EXISTS (
-          SELECT 1 FROM workout_sessions WHERE id = ? AND status = 'planned'
+          SELECT 1 FROM workout_sessions WHERE id = ? AND status IN ('planned', 'active')
         )
         ON CONFLICT(session_id) DO UPDATE SET
           elapsed_seconds = excluded.elapsed_seconds,
           completed_sets = excluded.completed_sets,
           run_started_at = excluded.run_started_at,
           progress_status = excluded.progress_status
-        WHERE EXISTS (SELECT 1 FROM workout_sessions WHERE id = ? AND status = 'planned')
+        WHERE EXISTS (SELECT 1 FROM workout_sessions WHERE id = ? AND status IN ('planned', 'active'))
       ''',
         [
           progress.sessionId,

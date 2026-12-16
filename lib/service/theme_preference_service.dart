@@ -66,6 +66,7 @@ class ThemePreferenceService extends GetxService {
       final saved = await _store.writeDarkMode(value);
       lastSaveSucceeded.value = saved;
       if (saved) {
+        loadFailed.value = false;
         isDarkMode.value = value;
       }
       return saved;

@@ -43,40 +43,60 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
     });
   }
 
-  Future<void> _deleteSession(WorkoutSession session) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: const Text('Hapus Sesi Latihan?'),
-        content: Text(
-          'Sesi "${session.title}" dan seluruh gerakan di dalamnya akan dihapus permanen dari perangkat.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Hapus', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
+  bool _deleting = false;
 
-    if (confirm == true && mounted) {
-      await _db.deleteSession(session.id!);
+  Future<void> _deleteSession(WorkoutSession session) async {
+    if (_deleting) return;
+    _deleting = true;
+    try {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          title: const Text('Hapus Sesi Latihan?'),
+          content: Text(
+            'Sesi "${session.title}" dan seluruh gerakan di dalamnya akan dihapus permanen dari perangkat.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+
+      if (confirm == true && mounted) {
+        await _db.deleteSession(session.id!);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Sesi latihan berhasil dihapus.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+          Navigator.of(context).pop(true);
+        }
+      }
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Sesi latihan berhasil dihapus.'),
-            backgroundColor: Colors.redAccent,
+            content: Text(
+              'Gagal menghapus sesi. Data tetap tersimpan; coba lagi.',
+            ),
           ),
         );
-        Navigator.of(context).pop(true);
       }
+    } finally {
+      _deleting = false;
     }
   }
 
@@ -207,8 +227,15 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
                         ),
                       ),
                       FutureBuilder<String>(
-                        future: WorkoutNotificationService.instance.inspectStatus(session),
-                        builder: (context, state) => Text(state.data ?? 'Memeriksa izin dan daftar pending Android…', style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+                        future: WorkoutNotificationService.instance
+                            .inspectStatus(session),
+                        builder: (context, state) => Text(
+                          state.data ??
+                              'Memeriksa izin dan daftar pending Android…',
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                       ),
                       ValueListenableBuilder<String?>(
                         valueListenable: DatabaseHelper.reminderWarning,
@@ -276,7 +303,7 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: session.isCompleted
+                      onPressed: !session.isPlanned
                           ? null
                           : () => _editSession(session),
                       icon: const Icon(Icons.edit_outlined),

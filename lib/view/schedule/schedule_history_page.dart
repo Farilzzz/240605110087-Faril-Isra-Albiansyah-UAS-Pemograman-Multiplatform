@@ -73,7 +73,7 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
   }
 
   Future<void> _viewSessionDetail(WorkoutSession session) async {
-    final changed = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => SessionDetailPage(
           sessionId: session.id!,
@@ -82,95 +82,64 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
         ),
       ),
     );
-    if (changed == true && mounted) {
+    if (mounted) {
       _loadSessions();
     }
   }
 
-  Future<void> _toggleStatus(WorkoutSession session) async {
-    final newStatus = session.isPlanned ? 'completed' : 'planned';
-    final actionLabel = session.isPlanned
-        ? 'Selesaikan Sesi'
-        : 'Kembalikan ke Jadwal';
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text('$actionLabel?'),
-        content: Text(
-          session.isPlanned
-              ? 'Tandai sesi "${session.title}" telah selesai dilakukan dan simpan ke riwayat?'
-              : 'Kembalikan sesi "${session.title}" ke status Direncanakan?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true && mounted) {
-      final now = DateTime.now().toIso8601String();
-      await _db.updateSessionStatus(
-        session.id!,
-        newStatus,
-        completedAt: newStatus == 'completed' ? now : null,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            newStatus == 'completed'
-                ? 'Sesi "${session.title}" dipindahkan ke Riwayat Latihan.'
-                : 'Sesi "${session.title}" dikembalikan ke Jadwal Latihan.',
-          ),
-          backgroundColor: Colors.green,
-        ),
-      );
-      _loadSessions();
-    }
-  }
+  bool _deleting = false;
 
   Future<void> _deleteSession(WorkoutSession session) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: const Text('Hapus Sesi Latihan?'),
-        content: Text(
-          'Sesi "${session.title}" beserta seluruh gerakannya akan dihapus permanen dari perangkat.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
+    if (_deleting) return;
+    _deleting = true;
+    try {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          title: const Text('Hapus Sesi Latihan?'),
+          content: Text(
+            'Sesi "${session.title}" beserta seluruh gerakannya akan dihapus permanen dari perangkat.',
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Hapus', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm == true && mounted) {
-      await _db.deleteSession(session.id!);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Sesi latihan berhasil dihapus.'),
-          backgroundColor: Colors.redAccent,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+            ),
+          ],
         ),
       );
-      _loadSessions();
+
+      if (confirm == true && mounted) {
+        await _db.deleteSession(session.id!);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sesi latihan berhasil dihapus.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        _loadSessions();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Gagal menghapus sesi. Data tetap tersimpan; coba lagi.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _deleting = false;
     }
   }
 
@@ -249,6 +218,7 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
           final plannedSessions = allSessions
               .where((s) => s.isPlanned)
               .toList();
+          final activeSessions = allSessions.where((s) => s.isActive).toList();
           final completedSessions = allSessions
               .where((s) => s.isCompleted)
               .toList();
@@ -259,6 +229,7 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
               // Tab 1: Jadwal Latihan (Planned)
               _buildSessionList(
                 sessions: plannedSessions,
+                pendingSessions: activeSessions,
                 isPlannedTab: true,
                 emptyMessage:
                     'Belum ada jadwal latihan yang direncanakan.\nTekan tombol "Buat Jadwal" untuk menyusun sesi latihan baru.',
@@ -282,11 +253,12 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
 
   Widget _buildSessionList({
     required List<WorkoutSession> sessions,
+    List<WorkoutSession> pendingSessions = const [],
     required bool isPlannedTab,
     required String emptyMessage,
     required Color accentColor,
   }) {
-    if (sessions.isEmpty) {
+    if (sessions.isEmpty && pendingSessions.isEmpty) {
       return SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all(32.0),
@@ -322,11 +294,36 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
       );
     }
 
+    // Keep every active snapshot reachable even after its schedule is deleted.
+    // Section labels and cards share one scrollable list on the Jadwal tab.
+    final entries = <Object>[
+      if (pendingSessions.isNotEmpty) ...[
+        'Workout belum selesai',
+        ...pendingSessions,
+        if (sessions.isNotEmpty) 'Jadwal direncanakan',
+      ],
+      ...sessions,
+    ];
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-      itemCount: sessions.length,
+      itemCount: entries.length,
       itemBuilder: (context, index) {
-        final session = sessions[index];
+        final entry = entries[index];
+        if (entry is String) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Semantics(
+              header: true,
+              child: Text(
+                entry,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ),
+          );
+        }
+        final session = entry as WorkoutSession;
         return Card(
           margin: const EdgeInsets.only(bottom: 14),
           shape: RoundedRectangleBorder(
@@ -446,7 +443,7 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if (isPlannedTab) ...[
+                      if (session.isPlanned) ...[
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Theme.of(
@@ -460,9 +457,9 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
                               vertical: 4,
                             ),
                           ),
-                          onPressed: () => _toggleStatus(session),
+                          onPressed: () => _viewSessionDetail(session),
                           icon: const Icon(Icons.check, size: 16),
-                          label: const Text('Selesaikan'),
+                          label: const Text('Buka latihan'),
                         ),
                         const SizedBox(width: 8),
                         IconButton(
@@ -480,14 +477,11 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
                           ),
                           onPressed: () => _viewSessionDetail(session),
                           icon: const Icon(Icons.visibility_outlined, size: 16),
-                          label: const Text('Detail'),
+                          label: Text(
+                            session.isActive ? 'Lanjutkan latihan' : 'Detail',
+                          ),
                         ),
                         const SizedBox(width: 8),
-                        IconButton(
-                          tooltip: 'Kembalikan ke Jadwal',
-                          icon: const Icon(Icons.undo, size: 20),
-                          onPressed: () => _toggleStatus(session),
-                        ),
                       ],
                       IconButton(
                         tooltip: 'Hapus sesi',

@@ -10,7 +10,7 @@ import '../model/workout_exercise.dart';
 /// Menggunakan parameterized queries (whereArgs) untuk mencegah SQL injection.
 class DatabaseHelper {
   static const String databaseName = 'local_workout_database.db';
-  static const int databaseVersion = 6;
+  static const int databaseVersion = 7;
   static const String tableName = 'local_workout_logs';
   static const String sessionTableName = 'workout_sessions';
   static const String exerciseTableName = 'workout_exercises';
@@ -99,7 +99,10 @@ class DatabaseHelper {
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
-      onCreate: (db, version) async { await _onCreate(db, version); await createProgressTable(db); },
+      onCreate: (db, version) async {
+        await _onCreate(db, version);
+        await createProgressTable(db);
+      },
       onUpgrade: _onUpgrade,
     );
   }
@@ -127,7 +130,9 @@ class DatabaseHelper {
         $columnSessionCreatedAt TEXT NOT NULL,
         $columnSessionCompletedAt TEXT,
         $columnSessionReminderEnabled INTEGER NOT NULL DEFAULT 0,
-        $columnSessionReminderAt TEXT
+        $columnSessionReminderAt TEXT,
+        schedule_origin_id INTEGER,
+        consumed_reminder_at TEXT
       )
     ''');
 
@@ -150,7 +155,9 @@ class DatabaseHelper {
   }
 
   static Future<void> createProgressTable(DatabaseExecutor db) async {
-    await db.execute("CREATE TABLE IF NOT EXISTS workout_progress (session_id INTEGER PRIMARY KEY, elapsed_seconds INTEGER NOT NULL DEFAULT 0, completed_sets TEXT NOT NULL DEFAULT '{}', run_started_at TEXT, progress_status TEXT NOT NULL DEFAULT 'paused', FOREIGN KEY(session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE)");
+    await db.execute(
+      "CREATE TABLE IF NOT EXISTS workout_progress (session_id INTEGER PRIMARY KEY, elapsed_seconds INTEGER NOT NULL DEFAULT 0, completed_sets TEXT NOT NULL DEFAULT '{}', run_started_at TEXT, progress_status TEXT NOT NULL DEFAULT 'paused', FOREIGN KEY(session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE)",
+    );
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -237,10 +244,16 @@ class DatabaseHelper {
         }
       } catch (_) {}
     }
-    if (oldVersion < 5 && newVersion >= 5) { await createProgressTable(db); }
+    if (oldVersion < 5 && newVersion >= 5) {
+      await createProgressTable(db);
+    }
     if (oldVersion == 5 && newVersion >= 6) {
-      await db.execute('ALTER TABLE workout_progress ADD COLUMN run_started_at TEXT');
-      await db.execute("ALTER TABLE workout_progress ADD COLUMN progress_status TEXT NOT NULL DEFAULT 'paused'");
+      await db.execute(
+        'ALTER TABLE workout_progress ADD COLUMN run_started_at TEXT',
+      );
+      await db.execute(
+        "ALTER TABLE workout_progress ADD COLUMN progress_status TEXT NOT NULL DEFAULT 'paused'",
+      );
     }
     if (oldVersion < 4 && newVersion >= 4) {
       await db.execute(
@@ -251,11 +264,80 @@ class DatabaseHelper {
         'ALTER TABLE $sessionTableName ADD COLUMN $columnSessionReminderAt TEXT',
       );
     }
+    if (oldVersion < 7 && newVersion >= 7) {
+      await db.execute(
+        'ALTER TABLE workout_sessions ADD COLUMN schedule_origin_id INTEGER',
+      );
+      await db.execute(
+        'ALTER TABLE workout_sessions ADD COLUMN consumed_reminder_at TEXT',
+      );
+      // Keep original exercise/progress IDs for legacy unfinished workouts.
+      // Clone only their reusable template, never delete or reset old progress.
+      await db.execute('''INSERT INTO workout_sessions
+        (title, scheduled_date, status, created_at, reminder_enabled, reminder_at, schedule_origin_id)
+        SELECT title, scheduled_date, 'planned', created_at, reminder_enabled, reminder_at, id
+        FROM workout_sessions WHERE status = 'planned'
+        AND id IN (SELECT session_id FROM workout_progress)''');
+      await db.execute('''INSERT INTO workout_exercises
+        (session_id, exercise_api_id, exercise_name, target_muscle, equipment, sets, reps, weight, notes, position)
+        SELECT s.id, e.exercise_api_id, e.exercise_name, e.target_muscle, e.equipment,
+          e.sets, e.reps, e.weight, e.notes, e.position
+        FROM workout_sessions s JOIN workout_exercises e ON e.session_id = s.schedule_origin_id
+        WHERE s.status = 'planned' AND s.schedule_origin_id IS NOT NULL''');
+      await db.execute(
+        '''UPDATE workout_sessions SET status = 'active',
+        schedule_origin_id = (SELECT template.id FROM workout_sessions template
+          WHERE template.schedule_origin_id = workout_sessions.id AND template.status = 'planned'),
+        reminder_enabled = 0
+        WHERE status = 'planned' AND id IN (SELECT session_id FROM workout_progress)''',
+      );
+      await db.execute(
+        "UPDATE workout_sessions SET schedule_origin_id = NULL WHERE status = 'planned'",
+      );
+    }
   }
 
   // =========================================================================
   // OPERASI RELASIONAL: WORKOUT SESSIONS & WORKOUT EXERCISES (CRUD LENGKAP)
   // =========================================================================
+
+  /// A new immutable exercise snapshot; the reusable schedule is never consumed.
+  Future<WorkoutSession?> findUnfinishedSession(int scheduleId) async {
+    final sessions = await getAllSessions();
+    sessions.sort((a, b) => (b.id ?? 0).compareTo(a.id ?? 0));
+    for (final session in sessions) {
+      if (session.isActive && session.scheduleOriginId == scheduleId) {
+        return session;
+      }
+    }
+    return null;
+  }
+
+  Future<WorkoutSession> startSession(
+    int scheduleId, {
+    bool forceNew = false,
+  }) async {
+    if (!forceNew) {
+      final unfinished = await findUnfinishedSession(scheduleId);
+      if (unfinished != null) return unfinished;
+    }
+    final schedule = await getSessionById(scheduleId);
+    if (schedule == null || !schedule.isPlanned) {
+      throw StateError('Jadwal tidak ditemukan.');
+    }
+    final id = await insertSessionWithExercises(
+      WorkoutSession(
+        title: schedule.title,
+        scheduledDate: DateTime.now().toIso8601String().split('T').first,
+        createdAt: DateTime.now().toIso8601String(),
+        status: 'active',
+        scheduleOriginId: scheduleId,
+        reminderAt: schedule.reminderAt,
+        exercises: schedule.exercises,
+      ),
+    );
+    return (await getSessionById(id))!;
+  }
 
   Future<int> insertSessionWithExercises(WorkoutSession session) async {
     final exec = await _effectiveExecutor;
@@ -395,7 +477,24 @@ class DatabaseHelper {
       where: '$columnSessionId = ?',
       whereArgs: [id],
     );
-    if (affected > 0) await _syncSavedReminder(id);
+    if (affected > 0) {
+      if (status == 'completed') {
+        final actual = await getSessionById(id);
+        if (actual?.scheduleOriginId != null) {
+          await exec.update(
+            sessionTableName,
+            {'consumed_reminder_at': actual!.reminderAt},
+            where: 'id = ?',
+            whereArgs: [actual.scheduleOriginId],
+          );
+          final template = await getSessionById(actual.scheduleOriginId!);
+          if (template?.reminderAt == actual.reminderAt) {
+            await _cancelReminder(actual.scheduleOriginId!);
+          }
+        }
+      }
+      await _syncSavedReminder(id);
+    }
     return affected;
   }
 
@@ -427,7 +526,9 @@ class DatabaseHelper {
     try {
       final saved = await getSessionById(id);
       if (saved == null) return;
-      if (!saved.isPlanned || !saved.reminderEnabled) {
+      if (!saved.isPlanned ||
+          !saved.reminderEnabled ||
+          saved.reminderConsumed) {
         await service.cancel(id);
         reminderWarning.value = null;
       } else {

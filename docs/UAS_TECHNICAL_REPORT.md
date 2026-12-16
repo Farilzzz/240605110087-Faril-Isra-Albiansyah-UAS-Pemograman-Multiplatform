@@ -1,63 +1,119 @@
-# Bahan laporan UAS Pemrograman Multiplatform
+# Laporan pengembangan GET FIT GYM
 
-## Revisi Detail Workout dan diagnosis pengingat
-Sumber utama revisi: C:/Users/Acer/Documents/Semester 5/Multiplatform/aplikasi_gym. Folder UAS-Multiplatform-GET-FIT-GYM adalah salinan berbeda tanpa dependency notifikasi pada audit; jangan menggunakannya sebagai source build ini. Git publikasi berada di C:/Users/Acer/getfit-uas-publication/240605110087-Faril-Isra-Albiansyah-UAS-Pemograman-Multiplatform.
+UAS Pemrograman Multiplatform · Kelas A
+Faril Isra Albiansyah · NIM 240605110087
+Teknik Informatika · UIN Maulana Malik Ibrahim Malang · 2026
 
-Detail Workout menggabungkan timer/checklist dan informasi sesi tanpa route workout tambahan. Detail gerakan dibuka pada bottom sheet. Timer menyimpan accumulated elapsed_seconds, run_started_at UTC, progress_status di SQLite versi6. Running terus dihitung di background/keluarhalaman; pause eksplisit menghentikan interval. Negative delta perubahanjam dijepit0; perubahanjam maju dapat meningkatkan durasi, bukan jammonotoniklintasreboot. Hanya simpanan yang berhasil diakui bertahan setelah crash. Migrasi4->6 membuat tabelprogress;5->6 menambah2kolom, tidak menghapus data.
+Dokumen ini adalah bahan laporan. Cover PDF akhir perlu memuat logo fakultas. Screenshot harus berasal dari aplikasi yang dijalankan, diberi nomor dan keterangan. Hasil pengujian HP perlu dilengkapi sebelum dokumen diekspor ke PDF dan diunggah ke Google Drive dengan akses publik Viewer.
 
-Pengingat: detailbooleanlama bukanbuktiOSschedule. Kini inspectStatus memeriksa izin,channelblocked,pending/error/waktulewat. UjiNotifikasi memakai zonedSchedule30detik + pemeriksaanpending, bukan showlangsung. InexactAllowWhileIdle dapat terlambat dan tidak menjamin30detik tepat. Tidak meminta exactalarm. Rekonsiliasi tidak membatalkan alarmoverdueyangmasihpending. Ini memperbaiki jalurkegagalan kode, bukan buktipenyebabPushDay16.00diHP. Logperangkat belum tersedia; notifikasi fisik tetapBELUMterverifikasi.
+## BAB I. PENDAHULUAN
 
-Cara uji: Pengaturan -> Uji Notifikasi30detik -> izinkan -> pastikan pesantercatatpending -> Home/lockscreen -> tunggu (dapatditundaDoze). Bedakan swiperecents danForceStop. Untuk timer: MulaiWorkouts -> tunggu -> Home/tutupnormal -> bukaDetailWorkout -> waktu bertambah -> Jeda -> tunggu -> tidakbertambah -> lanjut -> selesaikandengan konfirmasi -> sejarahreadonly. Jangan uninstallaplikasidatapribadi; applicationId sama dengan projectgymlain.
+### 1.1. Latar Belakang dan Gambaran Aplikasi
 
-Verifikasi revisiterakhir: flutterpubgetexit0,flutteranalyzeNoissuesfound,223tests passed,flutterbuildapkdebugberhasil. WarningtoolchainGradle/AGP/Kotlinmendatang tetapada. Pengujianotomatis bukan buktipenerimaannotifikasifisik. Tidak ada screenshot dibuat.
+Pengguna gym membutuhkan daftar gerakan, rencana latihan, dan catatan hasil yang dapat dibuka kembali. GET FIT GYM pada UTS menyediakan katalog latihan, jadwal dan pencatatan lokal. UAS melanjutkan fungsi tersebut dengan pengingat jadwal melalui notifikasi lokal Android.
 
+Revisi ini memperjelas hubungan antara rencana dan hasil latihan. Jadwal merupakan rencana yang dapat digunakan berulang kali. Sesi merupakan satu pelaksanaan workout. Riwayat menyimpan hasil sesi yang selesai. Pemisahan ini mencegah pengguna kehilangan jadwal setelah menyelesaikan latihan.
 
-Faril Isra Albiansyah — 240605110087 — Kelas A
+### 1.2. Fitur Aplikasi
 
-## BAB I PENDAHULUAN
-### 1.1 Latar Belakang dan Gambaran Aplikasi
-GET FIT GYM melanjutkan katalog latihan dan perencanaan sesi dari UTS. Penambahan UAS difokuskan pada satu kemampuan perangkat: notifikasi lokal Android untuk mengingatkan jadwal yang disimpan di SQLite. Tidak menambahkan kamera, galeri atau lokasi.
-### 1.2 Fitur Aplikasi
-Katalog ExerciseDB, pencarian/filter, GIF/instruksi, jadwal multi-gerakan, set/repetisi/berat/catatan, riwayat, tema gelap/terang dipertahankan. Pengingat opsional ditambahkan pada form jadwal, bukan halaman terpisah.
+Fungsi UTS yang dipertahankan meliputi katalog ExerciseDB, pencarian dan filter, GIF/instruksi jika tersedia, target latihan, riwayat lokal, serta tema terang dan gelap. Tambahan UAS adalah pengingat notifikasi yang terhubung dengan jadwal. Revisi juga menyediakan refresh katalog dan menyederhanakan detail serta aktivitas workout menjadi satu halaman.
 
-## BAB II PEMBAHASAN
-### 2.1 Desain Antarmuka Pengguna
-Form jadwal menyediakan switch pengingat dan pemilih jam. Tanggal mengikuti jadwal. Penolakan izin dijelaskan tanpa menonaktifkan fungsi penyimpanan jadwal. Detail dan daftar menunjukkan konfigurasi pengingat, bukan jaminan alarm sudah terkirim. Warna catatan yang relevan disesuaikan dengan tema.
-### 2.2 Persiapan Project dan Package
-Flutter/Dart, GetX, HTTP, sqflite, path dan SharedPreferences tetap dipakai. Tambahan flutter_local_notifications18.0.1, timezone0.9.4, coreLibraryDesugaring2.1.4. Android POST_NOTIFICATIONS dan RECEIVE_BOOT_COMPLETED; receiver alarm/boot disiapkan. Tidak meminta SCHEDULE_EXACT_ALARM atau USE_EXACT_ALARM.
-### 2.3 Implementasi Device Capabilities
-Kode asli lengkap: lib/service/workout_notification_service.dart. Potongan:
+## BAB II. PEMBAHASAN
 
-    androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle
-    payload: 'workout:$id'
+### 2.1. Desain Antarmuka Pengguna
 
-ID notifikasi memakai ID sesi SQLite, dibatalkan sebelum dijadwalkan ulang sehingga edit tidak menambah ID ganda. Isi pesan memakai session.title aktual. Penjadwalan one-shot pada tanggal/jam mendatang; sesi selesai/nonaktif tidak dijadwalkan. MethodChannel getfit/device_timezone membaca TimeZone.getDefault().id dari Android, lalu timezone mengatur lokasi lokal. Boot receiver plugin memulihkan jadwal yang tersimpan plugin sesuai batas Android. Force Stop dapat memblokir alarm sampai aplikasi dibuka kembali.
-### 2.4 Implementasi Asynchronous Programming
-Future/async/await dipertahankan untuk API, SQLite, preferensi dan plugin notifikasi. Queue Future menyerialkan operasi alarm. Database caching memakai pending open Future untuk mencegah inisialisasi paralel. Startup menangani kegagalan notifikasi tanpa mencegah runApp; tap mencari ID SQLite sebelum navigasi.
-### 2.5 Implementasi Data Persistence
-SharedPreferences tetap menyimpan getfit_theme_is_dark. SQLite local_workout_database.db versi4 mempertahankan local_workout_logs, workout_sessions, workout_exercises. Migrasi menambah reminder_enabled INTEGER NOT NULL DEFAULT0 dan reminder_at TEXT dengan ALTER TABLE, tanpa drop tabel. Data lama default pengingat mati. Database commit mendahului sinkronisasi notifikasi; kegagalan alarm dilaporkan sebagai warning, bukan klaim penyimpanan database gagal. Source backup bukan backup sandbox database HP.
-### 2.6 Pengujian dan Hasil Implementasi
-- flutter analyze: No issues found.
-- flutter test: 210 tests passed pada suite terakhir.
-- flutter build apk --debug: berhasil. APK build/app/outputs/flutter-apk/app-debug.apk,198480525bytes;SHA256 b1edfd0710fcae1671db4b88818131757aa6d48f9ab4adf7d3900ff95eaa132b.
-- flutter pub get mengambil dependency tetapi exit dengan kebutuhan symlink/DeveloperModeWindows. Android build terpisah berhasil; ini bukan keberhasilan setup semua platform desktop.
-- Warning build: Gradle8.14/AGP8.11.1/Kotlin2.2.20 akan tidak didukung Flutter mendatang; tidak meng-upgrade besar karena build saat ini berhasil.
-- Tes mencakup model/migrasi, kontrakCRUD, tema, offlineerrorAPI, UIresponsive, izin ditolak, waktu pengingat, cancellationintegration. Adapter plugin dan sistem Android perlu pemeriksaan perangkat.
-- Probe API langsung dari Python menerima403. Jangan menyatakan akses ExerciseDB perangkat sudah berhasil pada sesi ini.
-- Background, aplikasi ditutup, reboot, ketuk notifikasi dan persistensi nyata pada HP: BELUM DIUJI. Ikuti UAS_MANUAL_TEST.md dan isi hasil nyata/screenshot sendiri. Tidak ada screenshot baru dibuat.
+List Latihan menampilkan pencarian, kategori, dan tombol Refresh. Judul halaman tidak lagi memakai ALL, karena judul tersebut tidak menjelaskan kategori yang sedang dipilih. Refresh menggunakan filter aktif dan menampilkan loading. Jika permintaan gagal, pengguna mendapat pesan error dan dapat mencoba kembali tanpa kehilangan daftar yang masih tersedia.
 
-## BAB III PENUTUP
-### 3.1 Kesimpulan
-Source UAS menambahkan notifikasi terintegrasi tanpa mengganti fungsi katalog, asynchronous atau dua persistence. Analyzer, suite otomatis dan build berhasil; penerimaan notifikasi fisik tetap menunggu verifikasi perangkat.
-### 3.2 Saran
-Uji izin, Doze, reboot dan timezone pada Android target. Pertahankan backup sebelum instalasi karena applicationId sama dengan project gym lain. Validasi kondisi layanan API sebelum presentasi.
+Jadwal dan Riwayat dipisahkan secara logis. Halaman workout menyediakan daftar gerakan sebelum mulai, timer, jeda/lanjut, checklist, progres, dan penyelesaian. Detail gerakan menggunakan bottom sheet agar pengguna tidak perlu keluar dari workout. Light/Dark Mode tetap tersedia.
+
+Gambar yang perlu dilengkapi: (1) List Latihan beserta refresh, (2) jadwal dan form pengingat, (3) workout aktif dan detail gerakan, (4) hasil riwayat, (5) pengaturan serta notifikasi sistem. Belum ada screenshot baru yang dinyatakan sebagai bukti pada dokumen ini.
+
+### 2.2. Persiapan Project dan Package
+
+Kode utama berada di `lib/model`, `lib/view`, `lib/service`, dan `lib/database`. Pengujian otomatis berada di `test`. Konfigurasi Android terdapat di `android`.
+
+Package `http` digunakan untuk API, `sqflite` dan `path` untuk database lokal, serta `shared_preferences` untuk tema. `flutter_local_notifications` 18.0.1 menangani notifikasi, sedangkan `timezone` 0.9.4 membantu penjadwalan waktu lokal. Versi dependency dikunci melalui `pubspec.lock`.
+
+Android menggunakan POST_NOTIFICATIONS dan RECEIVE_BOOT_COMPLETED beserta receiver alarm/boot. Aplikasi tidak meminta izin exact alarm dan tidak menambahkan kamera, galeri atau lokasi.
+
+### 2.3. Implementasi Device Capabilities
+
+Implementasi terdapat di `lib/service/workout_notification_service.dart`. Pengingat memakai nama workout dan ID yang berhubungan dengan data SQLite. Pembaruan pengingat menggunakan ID yang sama agar tidak membuat alarm ganda.
+
+```dart
+androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle
+```
+
+Mode tersebut mengizinkan Android menunda alarm berdasarkan kebijakan baterai. Penyimpanan jadwal tidak dibatalkan hanya karena izin notifikasi ditolak atau plugin gagal. Status izin, channel, waktu pengingat, dan pending notification diperiksa untuk memberi penjelasan kepada pengguna. Tes notifikasi menggunakan penjadwalan, bukan sekadar menampilkan pesan dalam aplikasi.
+
+Force Stop dapat memblokir alarm sampai aplikasi dibuka kembali. Pendaftaran pending notification tidak membuktikan pengiriman fisik; keduanya diuji terpisah.
+
+### 2.4. Implementasi Asynchronous Programming
+
+API, SQLite, SharedPreferences, dan notifikasi menggunakan `Future`, `async`, dan `await`. Antarmuka menunjukkan proses yang sedang berlangsung dan menangani error tanpa menganggap operasi selalu berhasil. Refresh katalog membatasi request berulang, menggunakan filter aktif, dan memulai pagination dari awal.
+
+Timer menyimpan durasi terakumulasi dan timestamp interval berjalan. Saat aplikasi dibuka kembali, selisih waktu dihitung dari timestamp tersebut. Jeda eksplisit mengakhiri interval berjalan. Mekanisme ini tidak mengharuskan timer Dart tetap hidup saat proses aplikasi ditutup. Perubahan jam perangkat tetap dapat memengaruhi durasi; selisih negatif dibatasi ke nol.
+
+### 2.5. Implementasi Data Persistence
+
+SharedPreferences menyimpan pilihan tema pada key `getfit_theme_is_dark`. SQLite menyimpan jadwal, gerakan, hasil latihan lokal dan progres workout. Database yang sama tetap digunakan; tidak ditambahkan database khusus refresh.
+
+Progres terdiri dari durasi, waktu mulai interval, status berjalan/jeda, dan checklist set. Hanya write yang sudah berhasil sebelum aplikasi berhenti yang dapat dipulihkan. Backup source tidak mencadangkan database sandbox perangkat.
+
+SQLite dinaikkan dari versi 6 ke versi 7 dengan dua kolom: `schedule_origin_id` untuk menghubungkan sesi aktual ke rencana, dan `consumed_reminder_at` untuk menandai pengingat sekali pakai yang sudah digunakan. Tidak ada tabel atau database baru. Rencana memakai status planned, pelaksanaan memakai active, dan hasil memakai completed. Riwayat adalah tampilan hasil completed, bukan status tambahan.
+
+Saat mulai, aplikasi membuat snapshot gerakan dengan ID sesi baru. Penyelesaian menyimpan hasil tanpa mengubah rencana menjadi completed. Snapshot sesi tidak ikut berubah saat rencana diedit. Jika sesi lama belum selesai, pengguna dapat melanjutkan atau membuat sesi baru dengan konfirmasi; sesi sebelumnya tetap tersimpan dan dapat ditemukan pada daftar sesi tertunda.
+
+Migrasi mempertahankan ID gerakan dan progres sesi lama yang belum selesai. Rencana yang dapat digunakan ulang dibuat sebagai salinan, sedangkan progres tetap terhubung ke ID asal. Data hasil lama tidak dihapus. Penanda consumed mencegah rekonsiliasi menghidupkan kembali alarm yang sudah dibatalkan saat penyelesaian, sementara waktu pengingat baru pada rencana tetap dapat dijadwalkan.
+
+#### Perbandingan dengan UAS Mobile Programming
+
+Source pembanding dapat diakses di proyek lokal UAS Mobile Programming. `lib/model/schedule.dart` menyimpan rencana berulang, sedangkan `lib/model/workout_session_draft.dart` menyimpan sesi tertunda dengan `scheduleId` dan snapshot gerakan. `lib/view/workout/workout_session_launcher.dart` menyediakan pilihan lanjutkan, batal, atau buang draft dengan konfirmasi. `lib/controller/workout_log_controller.dart` menggunakan identitas sesi stabil untuk penyimpanan hasil.
+
+Sebelum revisi, Multiplatform memakai `WorkoutSession` berstatus planned/completed untuk rencana sekaligus hasil. Progres dihubungkan ke ID tersebut. Konsep yang diambil dari pembanding adalah pemisahan rencana dari pelaksanaan dan hasil, serta konfirmasi sebelum mengganti sesi tertunda. Arsitektur repository, autentikasi, dan fitur Firebase pembanding tidak disalin. Repetisi dan beban pada Multiplatform tetap merupakan target; checklist menunjukkan set yang ditandai selesai, bukan bukti pengukuran beban aktual.
+
+### 2.6. Pengujian dan Hasil Implementasi
+
+Ketentuan dosen dibaca dari `UAS Pemrograman Multiplatform.pdf` sebanyak tujuh halaman. Ruang lingkupnya mencakup kelanjutan UTS, asynchronous programming, dua persistence, satu capability yang relevan, permission, UI, pengujian, dan laporan PDF.
+
+Verifikasi dijalankan dari folder kerja repository UAS, setelah integrasi kode selesai.
+
+| Aspek | Langkah pengujian | Hasil yang diharapkan | Hasil aktual |
+| --- | --- | --- | --- |
+| Dependency | `flutter pub get` | Dependency terpasang | Percobaan akhir exit 0; percobaan awal exit 1 karena symlink Windows |
+| Analisis statis | `flutter analyze` | Tidak ada error, warning, atau info | No issues found |
+| Regresi otomatis | `flutter test` | Seluruh suite lulus | 238 tes lulus |
+| APK Android | `flutter build apk --debug` | APK tersedia | Berhasil, exit 0 |
+| Refresh API | Widget test dengan respons terkontrol | Retry setelah gagal, filter bertahan, cursor direset, data lama aman | Lulus dalam suite otomatis; layanan nyata dan HP belum diuji pada revisi ini |
+| Jadwal dan sesi | Tes reusable schedule, snapshot dan UI | Rencana tetap ada; sesi baru tidak menimpa hasil lama | Lulus dalam suite otomatis |
+| Timer dan checklist | Tes clock/progress, pause/resume, reload | Timestamp dan checklist dipulihkan sesuai data tersimpan | Lulus dalam suite otomatis; restart proses Android masih perlu diuji |
+| Detail dan tampilan | Widget test detail, viewport kecil, skala teks dan keyboard | Rincian tersedia dan tidak overflow pada matriks tes | Lulus dalam suite otomatis; inspeksi visual HP belum dilakukan |
+| SQLite dan preferensi | Tes kontrak database, migrasi dan SharedPreferences | Data dibaca/ditulis dan migrasi tidak menghapus progres | Lulus dalam suite otomatis; database sandbox HP belum diuji pada revisi ini |
+| Notifikasi | Tes kebijakan, permission dan integrasi adapter | Penolakan izin serta pembatalan ditangani | Lulus dalam suite otomatis; penerimaan fisik belum diuji pada revisi ini |
+
+APK berada di `build/app/outputs/flutter-apk/app-debug.apk`, berukuran 180515853 byte. SHA-256: `b599c4789f8d6476c5bc73bc2ce3a5d2d2b6e4435665de689e85557584bc313e`.
+
+Build memberi warning bahwa dukungan versi Gradle 8.14.0, AGP 8.11.1, dan Kotlin 2.2.20 akan dihentikan pada Flutter mendatang. Ada warning perbedaan versi pembaca SDK XML. Toolchain tidak di-upgrade besar karena bukan cakupan revisi dan build saat ini berhasil. Informasi package yang lebih baru bukan hasil audit kerentanan.
+
+Panduan dan tabel pengujian HP tersedia di `UAS_MANUAL_TEST.md`. Pengembang melaporkan notifikasi dan jadwal versi sebelumnya bekerja di Android. Pernyataan itu tidak digunakan sebagai bukti bahwa revisi terbaru sudah diuji di HP. Tidak dibuat screenshot atau hasil pengujian perangkat sintetis.
+
+## BAB III. PENUTUP
+
+### 3.1. Kesimpulan
+
+Pengembangan mempertahankan tujuan aplikasi UTS dan menggunakan notifikasi lokal sebagai capability UAS. Revisi difokuskan pada refresh katalog, pemakaian ulang jadwal, dan kejelasan alur workout. Kesiapan akhir ditentukan oleh hasil verifikasi source dan pengujian perangkat, bukan hanya keberhasilan build.
+
+### 3.2. Saran
+
+Uji ulang alur latihan, pemulihan progres, izin notifikasi, pengiriman background, dan persistensi setelah restart pada Android target. Lengkapi screenshot asli serta hasil aktual sebelum mengumpulkan laporan. Periksa akses repository dan Google Drive tanpa login.
 
 ## DAFTAR PUSTAKA
-Flutter: https://docs.flutter.dev/
-flutter_local_notifications: https://pub.dev/packages/flutter_local_notifications/versions/18.0.1
-sqflite: https://pub.dev/packages/sqflite
-SharedPreferences: https://pub.dev/packages/shared_preferences
-timezone: https://pub.dev/packages/timezone
-Android notification permission: https://developer.android.com/develop/ui/views/notifications/notification-permission
-ExerciseDB OSS: https://oss.exercisedb.dev/
-Referensi adalah dokumentasi teknis; tidak mengarang sitasi akademik atau hasil perangkat.
+
+- Flutter. Dokumentasi Flutter. https://docs.flutter.dev/
+- Dart. Asynchronous programming. https://dart.dev/libraries/async/async-await
+- flutter_local_notifications. https://pub.dev/packages/flutter_local_notifications/versions/18.0.1
+- sqflite. https://pub.dev/packages/sqflite
+- shared_preferences. https://pub.dev/packages/shared_preferences
+- timezone. https://pub.dev/packages/timezone
+- Android. Notification runtime permission. https://developer.android.com/develop/ui/views/notifications/notification-permission
+- ExerciseDB OSS. https://oss.exercisedb.dev/

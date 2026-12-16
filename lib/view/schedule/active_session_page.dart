@@ -29,6 +29,8 @@ class ActiveSessionPage extends StatefulWidget {
 
 class _ActiveSessionPageState extends State<ActiveSessionPage> {
   late final DatabaseHelper _database;
+  late WorkoutSession _session;
+  bool get _preview => _session.isPlanned;
   late final WorkoutProgressService _service;
   WorkoutProgressTimer _timer = WorkoutProgressTimer();
   final Map<String, Set<int>> _sets = {};
@@ -41,13 +43,13 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
 
   String _key(WorkoutExercise exercise, int index) =>
       exercise.id?.toString() ?? 'position:$index';
-  bool get _readOnly => widget.session.isCompleted;
+  bool get _readOnly => _session.isCompleted;
   int get _total =>
-      widget.session.exercises.fold(0, (sum, exercise) => sum + exercise.sets);
+      _session.exercises.fold(0, (sum, exercise) => sum + exercise.sets);
   int get _done {
     var result = 0;
-    for (var i = 0; i < widget.session.exercises.length; i++) {
-      final exercise = widget.session.exercises[i];
+    for (var i = 0; i < _session.exercises.length; i++) {
+      final exercise = _session.exercises[i];
       result += (_sets[_key(exercise, i)] ?? {})
           .where((set) => set >= 0 && set < exercise.sets)
           .length;
@@ -58,6 +60,7 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
   @override
   void initState() {
     super.initState();
+    _session = widget.session;
     _database = widget.databaseHelper ?? DatabaseHelper.instance;
     _service =
         widget.progressService ??
@@ -72,11 +75,17 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
       _error = null;
     });
     try {
-      final id = widget.session.id;
+      final id = _session.id;
       if (id == null) {
         throw StateError('Sesi harus disimpan sebelum latihan dimulai.');
       }
-      final progress = await _service.load(id);
+      if (_preview) {
+        final unfinished = await _database.findUnfinishedSession(id);
+        if (unfinished != null) _session = unfinished;
+      }
+      final progress = _preview
+          ? WorkoutProgress(sessionId: id)
+          : await _service.load(_session.id!);
       if (!mounted) return;
       _timer = WorkoutProgressTimer(
         initial: Duration(seconds: progress.elapsedSeconds),
@@ -102,11 +111,11 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
   }
 
   Future<bool> _save() async {
-    if (_readOnly) return true;
+    if (_readOnly || _preview) return true;
     try {
       await _service.save(
         WorkoutProgress(
-          sessionId: widget.session.id!,
+          sessionId: _session.id!,
           elapsedSeconds: _timer.accumulated.inSeconds,
           runStartedAt: _timer.runStartedAt,
           progressStatus: _timer.isRunning ? 'running' : 'paused',
@@ -163,6 +172,61 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
     }
   }
 
+  Future<void> _startNew() async {
+    if (_busy || _session.scheduleOriginId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_readOnly ? 'Mulai latihan lagi?' : 'Sesi belum selesai'),
+        content: const Text(
+          'Sesi sebelumnya tetap tersimpan. Mulai sesi baru dengan checklist dan timer kosong?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Lanjutkan sesi ini'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Ya, mulai baru'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+    });
+    try {
+      if (!_readOnly) {
+        _timer.pause();
+        if (!await _save()) return;
+      }
+      final next = await _database.startSession(
+        _session.scheduleOriginId!,
+        forceNew: true,
+      );
+      if (!mounted) return;
+      _session = next;
+      _sets.clear();
+      _timer = WorkoutProgressTimer()..start();
+      await _save();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error =
+              'Sesi baru gagal dimulai. Progres sebelumnya tetap tersimpan.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+        });
+      }
+    }
+  }
+
   Future<void> _finish() async {
     if (_busy) return;
     setState(() {
@@ -207,22 +271,20 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
     }
     try {
       final affected = await _database.updateSessionStatus(
-        widget.session.id!,
+        _session.id!,
         'completed',
         completedAt: DateTime.now().toIso8601String(),
       );
       if (affected == 0) throw StateError('Sesi tidak ditemukan.');
       if (!mounted) return;
-      if (widget.embedded) {
-        widget.onCompleted?.call();
-        return;
-      }
       setState(() {
-        _allowPop = true;
+        _session = _session.copyWith(
+          status: 'completed',
+          completedAt: DateTime.now().toIso8601String(),
+        );
+        _busy = false;
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.of(context).pop(true);
-      });
+      return;
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -269,10 +331,8 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
     physics: widget.embedded ? const NeverScrollableScrollPhysics() : null,
     padding: const EdgeInsets.all(20),
     children: [
-      if (!widget.embedded) Text(
-        widget.session.title,
-        style: Theme.of(context).textTheme.headlineSmall,
-      ),
+      if (!widget.embedded)
+        Text(_session.title, style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 16),
       Text(
         duration,
@@ -280,7 +340,9 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
         textAlign: TextAlign.center,
       ),
       Text(
-        _timer.isRunning
+        _preview
+            ? 'Pratinjau jadwal • jadwal dapat digunakan berulang kali'
+            : _timer.isRunning
             ? 'Waktu aktif berjalan'
             : _readOnly
             ? 'Durasi latihan tersimpan'
@@ -320,6 +382,19 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
                     setState(() {
                       _busy = true;
                     });
+                    if (_preview) {
+                      try {
+                        _session = await _database.startSession(_session.id!);
+                      } catch (_) {
+                        if (mounted) {
+                          setState(() {
+                            _busy = false;
+                            _error = 'Latihan gagal dimulai. Coba lagi.';
+                          });
+                        }
+                        return;
+                      }
+                    }
                     if (_timer.isRunning) {
                       _timer.pause();
                     } else {
@@ -334,7 +409,18 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
                     }
                   },
             icon: Icon(_timer.isRunning ? Icons.pause : Icons.play_arrow),
-            label: Text(_timer.isRunning ? 'Jeda' : 'Mulai / Lanjutkan'),
+            label: Text(
+              _preview
+                  ? 'Mulai latihan'
+                  : _timer.isRunning
+                  ? 'Jeda'
+                  : 'Mulai / Lanjutkan',
+            ),
+          ),
+        if (_session.scheduleOriginId != null)
+          TextButton(
+            onPressed: _busy ? null : _startNew,
+            child: const Text('Mulai sesi baru'),
           ),
         const SizedBox(height: 12),
         Text('Set selesai: $_done / $_total'),
@@ -343,14 +429,14 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
         const Text(
           'Repetisi dan beban di bawah adalah target jadwal, bukan hasil aktual.',
         ),
-        if (widget.session.exercises.isEmpty)
+        if (_session.exercises.isEmpty)
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text('Belum ada gerakan dalam sesi ini.'),
           ),
-        for (var i = 0; i < widget.session.exercises.length; i++)
-          _exerciseCard(widget.session.exercises[i], i),
-        if (!_readOnly) ...[
+        for (var i = 0; i < _session.exercises.length; i++)
+          _exerciseCard(_session.exercises[i], i),
+        if (!_readOnly && !_preview) ...[
           const SizedBox(height: 16),
           FilledButton(
             onPressed: _busy ? null : _finish,
@@ -384,7 +470,13 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
                 Text(
                   'Target: ${exercise.sets} set × ${exercise.reps} repetisi • ${exercise.weight} kg',
                 ),
-                if (exercise.notes?.isNotEmpty == true) Text('Catatan: ${exercise.notes}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                if (exercise.notes?.isNotEmpty == true)
+                  Text(
+                    'Catatan: ${exercise.notes}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 TextButton.icon(
                   onPressed: () => showModalBottomSheet<void>(
                     context: context,
@@ -406,7 +498,7 @@ class _ActiveSessionPageState extends State<ActiveSessionPage> {
             CheckboxListTile(
               title: Text('Set ${set + 1}'),
               value: _sets[key]?.contains(set) ?? false,
-              onChanged: _busy || _readOnly
+              onChanged: _busy || _readOnly || _preview
                   ? null
                   : (checked) async {
                       setState(() {

@@ -87,30 +87,64 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
     return null;
   }
 
-  Future<ExerciseApiResponse> _fetchInitial() async {
-    _loadedExercises.clear();
-    _loadMoreError = null;
-    final res = await _apiService.fetchExercises(
-      limit: 25,
-      bodyPart: _resolveBodyPartParam(),
-      targetMuscle: _resolveTargetMuscleParam(),
-      name: _searchQuery.isNotEmpty ? _searchQuery : null,
+  bool _isRefreshing = false;
+  String? _refreshError;
+  int _generation = 0;
+
+  void _appendUnique(List<ExerciseApiModel> exercises) {
+    final ids = _loadedExercises.map((item) => item.exerciseId).toSet();
+    _loadedExercises.addAll(
+      exercises.where((item) => ids.add(item.exerciseId)),
     );
-    _loadedExercises.addAll(res.exercises);
-    _nextCursor = res.nextCursor;
-    _hasNextPage = res.hasNextPage;
-    _totalServerCount = res.total;
-    return res;
+  }
+
+  Future<ExerciseApiResponse> _fetchInitial() async {
+    final generation = ++_generation;
+    _isRefreshing = true;
+    _isLoadingMore = false;
+    _refreshError = null;
+    _loadMoreError = null;
+    try {
+      final res = await _apiService.fetchExercises(
+        limit: 25,
+        bodyPart: _resolveBodyPartParam(),
+        targetMuscle: _resolveTargetMuscleParam(),
+        name: _searchQuery.isNotEmpty ? _searchQuery : null,
+      );
+      if (!mounted || generation != _generation) return res;
+      _loadedExercises.clear();
+      _appendUnique(res.exercises);
+      _nextCursor = res.nextCursor;
+      _hasNextPage = res.hasNextPage;
+      _totalServerCount = res.total;
+      return res;
+    } catch (e) {
+      if (mounted && generation == _generation) {
+        _refreshError = e is ApiException ? e.message : e.toString();
+      }
+      rethrow;
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _isRefreshing = false);
+      }
+    }
   }
 
   void _loadExercises() {
+    if (_isRefreshing) return;
     setState(() {
       _exercisesFuture = _fetchInitial();
     });
   }
 
   Future<void> _loadMore() async {
-    if (_isLoadingMore || !_hasNextPage || _nextCursor == null) return;
+    if (_isRefreshing ||
+        _isLoadingMore ||
+        !_hasNextPage ||
+        _nextCursor == null) {
+      return;
+    }
+    final generation = _generation;
     setState(() {
       _isLoadingMore = true;
       _loadMoreError = null;
@@ -123,15 +157,18 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
         after: _nextCursor,
         bodyPart: _resolveBodyPartParam(),
         targetMuscle: _resolveTargetMuscleParam(),
+        name: _searchQuery.isNotEmpty ? _searchQuery : null,
       );
+      if (!mounted || generation != _generation) return;
       setState(() {
-        _loadedExercises.addAll(res.exercises);
+        _appendUnique(res.exercises);
         _nextCursor = res.nextCursor;
         _hasNextPage = res.hasNextPage;
         _totalServerCount = res.total;
         _isLoadingMore = false;
       });
     } catch (e) {
+      if (!mounted || generation != _generation) return;
       setState(() {
         _isLoadingMore = false;
         _loadMoreError = e is ApiException ? e.message : e.toString();
@@ -161,13 +198,18 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
       backgroundColor: const Color(0xFF1C1C1E),
       appBar: AppBar(
         title: Text(
-          widget.isPickerMode ? "PILIH GERAKAN LATIHAN" : categoryName.toUpperCase(),
+          widget.isPickerMode ? "PILIH GERAKAN LATIHAN" : 'List Latihan',
           style: const TextStyle(
             color: Colors.black,
             fontWeight: FontWeight.bold,
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Segarkan latihan',
+            icon: const Icon(Icons.refresh, color: Colors.black),
+            onPressed: _isRefreshing ? null : _loadExercises,
+          ),
           if (widget.isPickerMode)
             IconButton(
               tooltip: 'Input manual (offline)',
@@ -182,87 +224,111 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
       body: CustomScrollView(
         slivers: [
           // Header and results share a viewport when the keyboard is open.
-          SliverToBoxAdapter(child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            color: const Color(0xFF1C1C1E),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: searchController,
-                  onChanged: (val) {
-                    setState(() {
-                      _searchQuery = val.trim().toLowerCase();
-                    });
-                  },
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    hintText: "Cari latihan...",
-                    hintStyle: const TextStyle(color: Colors.grey),
-                    prefixIcon: Icon(Icons.search, color: accentColor),
-                    filled: true,
-                    fillColor: const Color(0xFF2C2C2E),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(30),
-                      borderSide: BorderSide.none,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 0,
-                      horizontal: 20,
+          SliverToBoxAdapter(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              color: const Color(0xFF1C1C1E),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: searchController,
+                    onChanged: (val) {
+                      setState(() {
+                        _searchQuery = val.trim().toLowerCase();
+                      });
+                    },
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: "Cari latihan...",
+                      hintStyle: const TextStyle(color: Colors.grey),
+                      prefixIcon: Icon(Icons.search, color: accentColor),
+                      filled: true,
+                      fillColor: const Color(0xFF2C2C2E),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(30),
+                        borderSide: BorderSide.none,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        vertical: 0,
+                        horizontal: 20,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  key: const Key('body-part-filter'),
-                  initialValue: bodyParts.contains(_selectedBodyPart)
-                      ? _selectedBodyPart
-                      : 'all',
-                  isExpanded: true,
-                  dropdownColor: const Color(0xFF2C2C2E),
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Body part',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    border: OutlineInputBorder(),
-                  ),
-                  items: bodyParts
-                      .map(
-                        (part) => DropdownMenuItem(
-                          value: part,
-                          child: Text(
-                            '${part[0].toUpperCase()}${part.substring(1)}',
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    key: const Key('body-part-filter'),
+                    initialValue: bodyParts.contains(_selectedBodyPart)
+                        ? _selectedBodyPart
+                        : 'all',
+                    isExpanded: true,
+                    dropdownColor: const Color(0xFF2C2C2E),
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(
+                      labelText: 'Body part',
+                      labelStyle: TextStyle(color: Colors.white70),
+                      border: OutlineInputBorder(),
+                    ),
+                    items: bodyParts
+                        .map(
+                          (part) => DropdownMenuItem(
+                            value: part,
+                            child: Text(
+                              '${part[0].toUpperCase()}${part.substring(1)}',
+                            ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (part) {
-                    _selectedBodyPart = part;
-                    searchController.clear();
-                    _searchQuery = '';
-                    _loadExercises();
-                  },
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _totalServerCount > 0
-                      ? "$_totalServerCount latihan tersedia • ExerciseDB OSS"
-                      : "Data disediakan oleh ExerciseDB OSS / AscendAPI (Edukasi)",
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
-                ),
-              ],
+                        )
+                        .toList(),
+                    onChanged: (part) {
+                      _selectedBodyPart = part;
+                      setState(() {
+                        _loadedExercises.clear();
+                        _nextCursor = null;
+                        _hasNextPage = false;
+                        _totalServerCount = 0;
+                        _exercisesFuture = _fetchInitial();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _totalServerCount > 0
+                        ? "$_totalServerCount latihan tersedia • ExerciseDB OSS"
+                        : "Data disediakan oleh ExerciseDB OSS / AscendAPI (Edukasi)",
+                    style: const TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
+                ],
+              ),
             ),
-          )),
-          SliverToBoxAdapter(child: FutureBuilder<ExerciseApiResponse>(
+          ),
+          SliverToBoxAdapter(
+            child: FutureBuilder<ExerciseApiResponse>(
               future: _exercisesFuture,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                Widget withRefreshStatus(Widget child) => Column(
+                  children: [
+                    if (_isRefreshing) const LinearProgressIndicator(),
+                    if (_refreshError != null) ...[
+                      Text(
+                        'Gagal menyegarkan: $_refreshError',
+                        style: const TextStyle(color: Colors.redAccent),
+                      ),
+                      TextButton(
+                        onPressed: _loadExercises,
+                        child: const Text('Coba Lagi'),
+                      ),
+                    ],
+                    child,
+                  ],
+                );
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    _loadedExercises.isEmpty) {
                   return Center(
                     child: CircularProgressIndicator(color: accentColor),
                   );
                 }
 
-                if (snapshot.hasError) {
+                if (snapshot.hasError && _loadedExercises.isEmpty) {
                   final errorMsg = snapshot.error is ApiException
                       ? (snapshot.error as ApiException).message
                       : 'Gagal Memuat Data Latihan: ${snapshot.error}';
@@ -272,53 +338,50 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                          const Icon(
-                            Icons.error_outline,
-                            size: 56,
-                            color: Colors.redAccent,
+                        const Icon(
+                          Icons.error_outline,
+                          size: 56,
+                          color: Colors.redAccent,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          errorMsg,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 14,
                           ),
-                          const SizedBox(height: 16),
-                          Text(
-                            errorMsg,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: accentColor,
-                              foregroundColor: Colors.black,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                            ),
-                            onPressed: _loadExercises,
-                            icon: const Icon(
-                              Icons.refresh,
-                              color: Colors.black,
-                            ),
-                            label: const Text(
-                              "Coba Lagi",
-                              style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 20),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: accentColor,
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
                             ),
                           ),
-                          if (widget.isPickerMode) ...[
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.white,
-                                side: const BorderSide(color: Colors.white54),
-                              ),
-                              onPressed: _showManualFallbackDialog,
-                              icon: const Icon(Icons.edit_note),
-                              label: const Text('Input manual (offline)'),
+                          onPressed: _loadExercises,
+                          icon: const Icon(Icons.refresh, color: Colors.black),
+                          label: const Text(
+                            "Coba Lagi",
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        if (widget.isPickerMode) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white54),
                             ),
-                          ],
+                            onPressed: _showManualFallbackDialog,
+                            icon: const Icon(Icons.edit_note),
+                            label: const Text('Input manual (offline)'),
+                          ),
                         ],
-                      ),
+                      ],
+                    ),
                   );
                 }
 
@@ -332,12 +395,13 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                 }).toList();
 
                 if (filtered.isEmpty) {
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
+                  return withRefreshStatus(
+                    SingleChildScrollView(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
                           const Icon(
                             Icons.fitness_center,
                             size: 50,
@@ -355,89 +419,93 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                               foregroundColor: accentColor,
                               side: BorderSide(color: accentColor),
                             ),
-                            onPressed: _loadExercises,
+                            onPressed: _isRefreshing ? null : _loadExercises,
                             child: const Text("Muat Ulang"),
                           ),
                         ],
                       ),
+                    ),
                   );
                 }
 
                 final itemCount = filtered.length + (_hasNextPage ? 1 : 0);
 
-                return ListView.builder(
+                return withRefreshStatus(
+                  ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(10),
                     itemCount: itemCount,
                     itemBuilder: (context, index) {
-                    if (index == filtered.length) {
-                      return _buildLoadMoreFooter(accentColor);
-                    }
+                      if (index == filtered.length) {
+                        return _buildLoadMoreFooter(accentColor);
+                      }
 
-                    final item = filtered[index];
-                    return Card(
-                      color: const Color(0xFF2C2C2E),
-                      elevation: 2,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.all(10),
-                        leading: SizedBox(
-                          width: 60,
-                          height: 60,
-                          child: ExerciseGifPreview(
-                            gifUrl: item.gifUrl,
+                      final item = filtered[index];
+                      return Card(
+                        color: const Color(0xFF2C2C2E),
+                        elevation: 2,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.all(10),
+                          leading: SizedBox(
                             width: 60,
                             height: 60,
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                        title: Text(
-                          item.formattedName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 4),
-                            Text(
-                              "Target: ${item.primaryTarget}",
-                              style: TextStyle(color: accentColor),
+                            child: ExerciseGifPreview(
+                              gifUrl: item.gifUrl,
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.contain,
                             ),
-                            if (item.equipments.isNotEmpty)
+                          ),
+                          title: Text(
+                            item.formattedName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 4),
                               Text(
-                                "Alat: ${item.primaryEquipment}",
-                                style: const TextStyle(
-                                  color: Colors.grey,
-                                  fontSize: 12,
-                                ),
+                                "Target: ${item.primaryTarget}",
+                                style: TextStyle(color: accentColor),
                               ),
-                          ],
+                              if (item.equipments.isNotEmpty)
+                                Text(
+                                  "Alat: ${item.primaryEquipment}",
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          trailing: const Icon(
+                            Icons.arrow_forward_ios,
+                            size: 16,
+                            color: Colors.grey,
+                          ),
+                          onTap: () {
+                            if (widget.isPickerMode) {
+                              Navigator.of(context).pop(item);
+                            } else {
+                              Get.to(() => DetailExercisePage(exercise: item));
+                            }
+                          },
                         ),
-                        trailing: const Icon(
-                          Icons.arrow_forward_ios,
-                          size: 16,
-                          color: Colors.grey,
-                        ),
-                        onTap: () {
-                          if (widget.isPickerMode) {
-                            Navigator.of(context).pop(item);
-                          } else {
-                            Get.to(() => DetailExercisePage(exercise: item));
-                          }
-                        },
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 );
               },
-            )),
+            ),
+          ),
         ],
       ),
     );

@@ -126,58 +126,53 @@ class _FakeHistoryDbExecutor implements DatabaseExecutor {
 }
 
 void main() {
-  testWidgets('ScheduleHistoryPage renders planned and completed tabs accurately', (tester) async {
+  testWidgets(
+    'ScheduleHistoryPage renders planned and completed tabs accurately',
+    (tester) async {
+      final fakeDb = _FakeHistoryDbExecutor();
+      final dbHelper = DatabaseHelper.withExecutor(fakeDb);
+
+      await tester.pumpWidget(
+        MaterialApp(home: ScheduleHistoryPage(databaseHelper: dbHelper)),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify title and tabs
+      expect(find.text('Jadwal & Riwayat'), findsOneWidget);
+      expect(find.text('Jadwal Latihan'), findsOneWidget);
+      expect(find.text('Riwayat Latihan'), findsOneWidget);
+
+      // Initial Tab: Planned
+      expect(find.text('Push Day Target'), findsOneWidget);
+      expect(find.text('Direncanakan'), findsOneWidget);
+      expect(find.text('Buka latihan'), findsOneWidget);
+
+      // Switch to Riwayat tab
+      await tester.tap(find.text('Riwayat Latihan'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Leg Day Completed'), findsOneWidget);
+      expect(find.text('Selesai'), findsOneWidget);
+      expect(find.text('Detail'), findsOneWidget);
+    },
+  );
+
+  testWidgets('ScheduleHistoryPage directs completion to unified workout', (
+    tester,
+  ) async {
     final fakeDb = _FakeHistoryDbExecutor();
     final dbHelper = DatabaseHelper.withExecutor(fakeDb);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: ScheduleHistoryPage(databaseHelper: dbHelper),
-      ),
+      MaterialApp(home: ScheduleHistoryPage(databaseHelper: dbHelper)),
     );
     await tester.pumpAndSettle();
 
-    // Verify title and tabs
-    expect(find.text('Jadwal & Riwayat'), findsOneWidget);
-    expect(find.text('Jadwal Latihan'), findsOneWidget);
-    expect(find.text('Riwayat Latihan'), findsOneWidget);
-
-    // Initial Tab: Planned
-    expect(find.text('Push Day Target'), findsOneWidget);
-    expect(find.text('Direncanakan'), findsOneWidget);
-    expect(find.text('Selesaikan'), findsOneWidget);
-
-    // Switch to Riwayat tab
-    await tester.tap(find.text('Riwayat Latihan'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Leg Day Completed'), findsOneWidget);
-    expect(find.text('Selesai'), findsOneWidget);
-    expect(find.text('Detail'), findsOneWidget);
-  });
-
-  testWidgets('ScheduleHistoryPage completes a planned session via dialog', (tester) async {
-    final fakeDb = _FakeHistoryDbExecutor();
-    final dbHelper = DatabaseHelper.withExecutor(fakeDb);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ScheduleHistoryPage(databaseHelper: dbHelper),
-      ),
+    expect(find.text('Buka latihan'), findsOneWidget);
+    expect(find.text('Selesaikan'), findsNothing);
+    expect(
+      fakeDb.sessions.firstWhere((s) => s['id'] == 1)['status'],
+      'planned',
     );
-    await tester.pumpAndSettle();
-
-    // Tap Selesaikan on Push Day Target
-    await tester.tap(find.text('Selesaikan'));
-    await tester.pumpAndSettle();
-
-    // Confirm dialog appears
-    expect(find.text('Selesaikan Sesi?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Selesaikan Sesi'));
-    await tester.pumpAndSettle();
-
-    // Verify status updated in database
-    final updatedSession = fakeDb.sessions.firstWhere((s) => s['id'] == 1);
-    expect(updatedSession['status'], 'completed');
   });
 }
