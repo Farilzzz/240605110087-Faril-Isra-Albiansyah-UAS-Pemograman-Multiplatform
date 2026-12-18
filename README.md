@@ -16,6 +16,14 @@ GET FIT GYM adalah aplikasi Flutter untuk mencari gerakan latihan, menyusun jadw
 
 Katalog dan media baru membutuhkan internet. Penyimpanan jadwal, progres dan riwayat tidak menggunakan Firebase. Proyek ini tidak menambah kamera, galeri, GPS, atau device capability lain.
 
+## Ketahanan katalog saat ExerciseDB dibatasi
+
+HTTP 429 (termasuk respons Cloudflare `error code: 1027`) berasal dari pembatasan/kuota upstream, bukan kerusakan jadwal. Aplikasi menampilkan penjelasan, menyimpan jeda permintaan, dan menghormati `Retry-After` (detik atau tanggal HTTP). Jika header tidak valid/tidak tersedia, jeda lokal satu menit digunakan; ini **bukan janji layanan pulih dalam satu menit**. Tidak ada retry otomatis. Tombol retry aktif kembali setelah jeda untuk dicoba secara manual.
+
+SharedPreferences yang sudah tersedia menyimpan maksimal 20 halaman respons katalog sukses (maksimal 250.000 karakter per respons). Kunci menggunakan URL permintaan lengkap, termasuk limit, pencarian, filter dan cursor. Saat jaringan/server gagal, hanya cache permintaan yang sama dipakai dan diberi label **Cache / offline**, waktu simpan, serta peringatan data mungkin usang. GIF tidak disimpan untuk offline. Cache opsional; kegagalan penyimpanan tidak menggagalkan hasil online.
+
+Cache baru tersedia **setelah permintaan pernah berhasil**. Instalasi baru/cache kosong tetap menampilkan error; aplikasi tidak membuat data katalog palsu. Cache lama tidak menjamin seluruh katalog tersedia. Jadwal dan riwayat SQLite tidak diubah. Kegagalan refresh mempertahankan data hanya untuk permintaan yang sama; pergantian pencarian/filter tidak memakai daftar permintaan lain. Pengujian memakai respons HTTP tiruan, bukan bukti upstream sudah pulih atau uji restart fisik Android.
+
 ## Teknologi
 
 Flutter dan Dart, GetX, `http`, `sqflite`, `path`, `shared_preferences`, `flutter_local_notifications` 18.0.1, serta `timezone` 0.9.4. Versi lengkap tercatat di `pubspec.yaml` dan `pubspec.lock`.
@@ -56,7 +64,7 @@ flutter test
 flutter build apk --debug
 ```
 
-Verifikasi akhir: `flutter pub get` berhasil, `flutter analyze` tidak menemukan issue, 238 tes lulus, dan APK debug berhasil dibangun. Rincian serta batas pengujian dicatat pada `docs/UAS_TECHNICAL_REPORT.md`. Panduan pengujian HP tersedia di `docs/UAS_MANUAL_TEST.md`. Pengembang melaporkan notifikasi dan jadwal versi sebelumnya sudah bekerja di Android; revisi terbaru belum dinyatakan lulus pengujian HP.
+Verifikasi akhir: `flutter pub get` berhasil, `flutter analyze` tidak menemukan issue, 247 tes lulus, dan APK debug berhasil dibangun. Rincian serta batas pengujian dicatat pada `docs/UAS_TECHNICAL_REPORT.md`. Panduan pengujian HP tersedia di `docs/UAS_MANUAL_TEST.md`. Pengembang melaporkan notifikasi dan jadwal versi sebelumnya sudah bekerja di Android; revisi terbaru belum dinyatakan lulus pengujian HP.
 
 Laporan teknis mengikuti bab dan subbab ketentuan dosen. Untuk pengumpulan akhir, lengkapi screenshot asli bernomor, hasil pengujian perangkat, cover beserta logo fakultas, lalu ekspor menjadi PDF. PDF harus diunggah ke Google Drive dengan akses Viewer untuk siapa saja yang memiliki link. Berkas Markdown ini bukan pengganti PDF tersebut.
 

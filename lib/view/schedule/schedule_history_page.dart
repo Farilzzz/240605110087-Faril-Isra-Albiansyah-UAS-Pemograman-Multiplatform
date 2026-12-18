@@ -97,9 +97,13 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
         context: context,
         builder: (ctx) => AlertDialog(
           scrollable: true,
-          title: const Text('Hapus Sesi Latihan?'),
+          title: Text(
+            session.isPlanned ? 'Hapus Jadwal Latihan?' : 'Hapus Sesi Latihan?',
+          ),
           content: Text(
-            'Sesi "${session.title}" beserta seluruh gerakannya akan dihapus permanen dari perangkat.',
+            session.isPlanned
+                ? 'Jadwal "${session.title}" dan daftar gerakannya akan dihapus permanen dari perangkat. Sesi aktif dan riwayat latihan tetap tersimpan.'
+                : 'Sesi "${session.title}" beserta seluruh gerakannya akan dihapus permanen dari perangkat.',
           ),
           actions: [
             TextButton(
@@ -121,8 +125,12 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
         await _db.deleteSession(session.id!);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Sesi latihan berhasil dihapus.'),
+          SnackBar(
+            content: Text(
+              session.isPlanned
+                  ? 'Jadwal latihan berhasil dihapus.'
+                  : 'Sesi latihan berhasil dihapus.',
+            ),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -131,9 +139,11 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Gagal menghapus sesi. Data tetap tersimpan; coba lagi.',
+              session.isPlanned
+                  ? 'Gagal menghapus jadwal. Data tetap tersimpan; coba lagi.'
+                  : 'Gagal menghapus sesi. Data tetap tersimpan; coba lagi.',
             ),
           ),
         );
@@ -484,7 +494,9 @@ class _ScheduleHistoryPageState extends State<ScheduleHistoryPage>
                         const SizedBox(width: 8),
                       ],
                       IconButton(
-                        tooltip: 'Hapus sesi',
+                        tooltip: session.isPlanned
+                            ? 'Hapus jadwal'
+                            : 'Hapus sesi',
                         icon: const Icon(
                           Icons.delete_outline,
                           size: 20,

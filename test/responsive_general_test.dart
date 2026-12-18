@@ -30,6 +30,7 @@ Future<void> host(WidgetTester tester, Widget page, Size size, double scale, {do
   await tester.pumpAndSettle();
 }
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   tearDown(Get.reset);
   for (final size in [const Size(320,568), const Size(360,640), const Size(412,915), const Size(600,960)]) {
     for (final scale in [1.0,1.5,2.0]) {

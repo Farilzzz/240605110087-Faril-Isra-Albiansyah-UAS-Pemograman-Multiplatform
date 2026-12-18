@@ -53,9 +53,13 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
         context: context,
         builder: (ctx) => AlertDialog(
           scrollable: true,
-          title: const Text('Hapus Sesi Latihan?'),
+          title: Text(
+            session.isPlanned ? 'Hapus Jadwal Latihan?' : 'Hapus Sesi Latihan?',
+          ),
           content: Text(
-            'Sesi "${session.title}" dan seluruh gerakan di dalamnya akan dihapus permanen dari perangkat.',
+            session.isPlanned
+                ? 'Jadwal "${session.title}" dan daftar gerakannya akan dihapus permanen dari perangkat. Sesi aktif dan riwayat latihan tetap tersimpan.'
+                : 'Sesi "${session.title}" dan seluruh gerakan di dalamnya akan dihapus permanen dari perangkat.',
           ),
           actions: [
             TextButton(
@@ -77,8 +81,12 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
         await _db.deleteSession(session.id!);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Sesi latihan berhasil dihapus.'),
+            SnackBar(
+              content: Text(
+                session.isPlanned
+                    ? 'Jadwal latihan berhasil dihapus.'
+                    : 'Sesi latihan berhasil dihapus.',
+              ),
               backgroundColor: Colors.redAccent,
             ),
           );
@@ -88,9 +96,11 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Gagal menghapus sesi. Data tetap tersimpan; coba lagi.',
+              session.isPlanned
+                  ? 'Gagal menghapus jadwal. Data tetap tersimpan; coba lagi.'
+                  : 'Gagal menghapus sesi. Data tetap tersimpan; coba lagi.',
             ),
           ),
         );
@@ -164,7 +174,7 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
             return const Center(child: Text('Sesi latihan tidak ditemukan.'));
           }
 
-          return ListView(
+          final content = ListView(
             padding: const EdgeInsets.all(16),
             children: [
               // Header Card
@@ -298,32 +308,58 @@ class _SessionDetailPageState extends State<SessionDetailPage> {
                 onCompleted: _loadSession,
               ),
               const SizedBox(height: 10),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: !session.isPlanned
-                          ? null
-                          : () => _editSession(session),
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Edit Jadwal'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
+            ],
+          );
+          return Column(
+            children: [
+              Expanded(child: content),
+              SafeArea(
+                top: false,
+                minimum: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final stacked =
+                        constraints.maxWidth < 360 ||
+                        MediaQuery.textScalerOf(context).scale(14) > 18;
+                    final actions = [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                        ),
+                        onPressed: session.isPlanned
+                            ? () => _editSession(session)
+                            : null,
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Edit Jadwal'),
                       ),
-                      onPressed: () => _deleteSession(session),
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Hapus Sesi'),
-                    ),
-                  ),
-                ],
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          foregroundColor: Colors.redAccent,
+                        ),
+                        onPressed: () => _deleteSession(session),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text(
+                          session.isPlanned ? 'Hapus jadwal' : 'Hapus Sesi',
+                        ),
+                      ),
+                    ];
+                    if (stacked) {
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: actions,
+                      );
+                    }
+                    return Row(
+                      spacing: 10,
+                      children: actions
+                          .map((action) => Expanded(child: action))
+                          .toList(),
+                    );
+                  },
+                ),
               ),
-              const SizedBox(height: 20),
             ],
           );
         },

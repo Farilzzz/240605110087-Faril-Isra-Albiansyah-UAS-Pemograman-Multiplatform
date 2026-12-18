@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../model/exercise_api_model.dart';
 import '../../service/exercise_api_service.dart';
@@ -22,6 +23,23 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
   String? _muscle, _cursor, _error;
   bool _loading = false, _more = false, _hasNext = false;
   int _generation = 0;
+  String? _cacheNotice;
+  String _catalogSearch = '';
+  bool _coolingDown = false;
+  Timer? _cooldownTimer;
+
+  void _setCooldown(ApiException? error) {
+    final until = error?.retryAt;
+    if (until == null) return;
+    _cooldownTimer?.cancel();
+    final remaining = until.difference(DateTime.now());
+    _coolingDown = remaining > Duration.zero;
+    if (_coolingDown) {
+      _cooldownTimer = Timer(remaining, () {
+        if (mounted) setState(() => _coolingDown = false);
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -32,6 +50,7 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _generation++;
     _search.dispose();
     if (widget.apiService == null) _service.dispose();
@@ -39,27 +58,56 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
   }
 
   Future<void> _fetch({bool more = false}) async {
+    if (more && (_loading || _coolingDown)) return;
+    if (!more) _catalogSearch = _search.text.trim();
     if (more && (_more || !_hasNext || _cursor == null)) return;
     final generation = more ? _generation : ++_generation;
     setState(() {
-      if (more) { _more = true; } else { _loading = true; _items.clear(); _cursor = null; _hasNext = false; }
+      if (more) {
+        _more = true;
+      } else {
+        _loading = true;
+        _items.clear();
+        _cursor = null;
+        _hasNext = false;
+      }
       _error = null;
+      if (!more) _cacheNotice = null;
     });
     try {
       final result = await _service.fetchExercises(
-        limit: 25, name: _search.text.trim(), targetMuscle: _muscle,
+        limit: 25,
+        name: _catalogSearch,
+        targetMuscle: _muscle,
         after: more ? _cursor : null,
       );
       if (!mounted || generation != _generation) return;
       setState(() {
         _items.addAll(result.exercises);
+        if (result.isStale) {
+          _cacheNotice =
+              'Cache / offline — data tersimpan '
+              '${result.cachedAt!.toLocal()}, mungkin sudah usang. '
+              '${result.fallbackError?.message ?? ''}';
+        }
+        _setCooldown(result.fallbackError);
         _cursor = result.nextCursor;
         _hasNext = result.hasNextPage && _cursor != null;
       });
     } catch (e) {
-      if (mounted && generation == _generation) setState(() => _error = e.toString());
+      if (mounted && generation == _generation) {
+        setState(() {
+          _error = e is ApiException ? e.message : e.toString();
+          if (e is ApiException) _setCooldown(e);
+        });
+      }
     } finally {
-      if (mounted && generation == _generation) setState(() { _loading = false; _more = false; });
+      if (mounted && generation == _generation) {
+        setState(() {
+          _loading = false;
+          _more = false;
+        });
+      }
     }
   }
 
@@ -83,7 +131,7 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
                     labelText: 'Cari nama latihan',
                     suffixIcon: IconButton(
                       icon: const Icon(Icons.search),
-                      onPressed: _fetch,
+                      onPressed: _coolingDown || _loading ? null : _fetch,
                     ),
                   ),
                 ),
@@ -92,29 +140,30 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
                   initialValue: _muscle,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Otot target'),
-                  items: [
-                    null,
-                    'biceps',
-                    'triceps',
-                    'pectorals',
-                    'delts',
-                    'lats',
-                    'quads',
-                    'hamstrings',
-                    'glutes',
-                    'abs',
-                    'calves',
-                  ]
-                      .map(
-                        (m) => DropdownMenuItem(
-                          value: m,
-                          child: Text(
-                            m ?? 'Semua otot',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(),
+                  items:
+                      [
+                            null,
+                            'biceps',
+                            'triceps',
+                            'pectorals',
+                            'delts',
+                            'lats',
+                            'quads',
+                            'hamstrings',
+                            'glutes',
+                            'abs',
+                            'calves',
+                          ]
+                          .map(
+                            (m) => DropdownMenuItem(
+                              value: m,
+                              child: Text(
+                                m ?? 'Semua otot',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
                   onChanged: (m) {
                     _muscle = m;
                     _fetch();
@@ -125,6 +174,11 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
                       Navigator.pop(context, const ExercisePickerResult(null)),
                   child: const Text('Input manual (offline)'),
                 ),
+                if (_cacheNotice != null) Text(_cacheNotice!),
+                if (_coolingDown)
+                  const Text(
+                    'Jeda permintaan aktif. Coba lagi secara manual setelah jeda.',
+                  ),
               ],
             ),
           ),
@@ -143,7 +197,7 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
                 children: [
                   Text(_error!, textAlign: TextAlign.center),
                   TextButton(
-                    onPressed: _fetch,
+                    onPressed: _coolingDown || _loading ? null : _fetch,
                     child: const Text('Coba Lagi'),
                   ),
                 ],
@@ -159,7 +213,9 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
                     child: _more
                         ? const CircularProgressIndicator()
                         : TextButton(
-                            onPressed: () => _fetch(more: true),
+                            onPressed: _coolingDown
+                                ? null
+                                : () => _fetch(more: true),
                             child: Text(
                               _error == null ? 'Muat lagi' : 'Coba Lagi',
                             ),
@@ -175,7 +231,8 @@ class _ExercisePickerPageState extends State<ExercisePickerPage> {
                   ),
                   title: Text(item.formattedName),
                   subtitle: Text(item.primaryTarget),
-                  onTap: () => Navigator.pop(context, ExercisePickerResult(item)),
+                  onTap: () =>
+                      Navigator.pop(context, ExercisePickerResult(item)),
                 );
               },
               childCount:

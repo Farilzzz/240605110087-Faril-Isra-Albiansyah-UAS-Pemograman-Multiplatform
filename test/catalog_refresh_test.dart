@@ -61,6 +61,49 @@ ExerciseApiResponse page(List<ExerciseApiModel> items, {String? next}) =>
 
 void main() {
   testWidgets(
+    'cached catalog is explicitly stale and cooldown disables retry',
+    (tester) async {
+      final service = CatalogService();
+      addTearDown(service.dispose);
+      await tester.pumpWidget(
+        MaterialApp(home: ListAllExercisePage(apiService: service)),
+      );
+      service.requests.single.result.complete(
+        ExerciseApiResponse(
+          exercises: [exercise('1', 'push up')],
+          total: 1,
+          hasNextPage: false,
+          cachedAt: DateTime(2026, 1, 1),
+          fallbackError: ApiException(
+            'Kuota upstream',
+            statusCode: 429,
+            retryAt: DateTime.now().add(const Duration(seconds: 5)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Cache / offline'), findsOneWidget);
+      expect(find.text('Push Up'), findsOneWidget);
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh))
+            .onPressed,
+        isNull,
+      );
+      await tester.pump(const Duration(seconds: 6));
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh))
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        service.requests.length,
+        1,
+      ); // Expiry enables manual retry, never auto-fetches.
+    },
+  );
+  testWidgets(
     'empty filtered catalog still exposes refresh progress and failure',
     (tester) async {
       final service = CatalogService();

@@ -30,7 +30,7 @@ class HomePage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        "GET FIT",
+                        "GET FIT GYM",
                         style: TextStyle(
                           fontSize: 16,
                           color: Colors.grey,

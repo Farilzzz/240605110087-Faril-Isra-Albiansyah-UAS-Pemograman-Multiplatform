@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aplikasi_gym/database/database_helper.dart';
 import 'package:aplikasi_gym/model/local_workout_log.dart';
@@ -38,6 +39,7 @@ class TestStore extends DatabaseHelper {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
     'local add edit delete requires confirmation and validates input',
     (tester) async {

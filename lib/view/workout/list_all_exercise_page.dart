@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -55,6 +57,34 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
   bool _isLoadingMore = false;
   String? _loadMoreError;
   String _searchQuery = '';
+  String _catalogSearch = '';
+  String? _cacheNotice;
+  bool _coolingDown = false;
+  Timer? _cooldownTimer;
+
+  void _setCooldown(ApiException? error) {
+    final until = error?.retryAt;
+    if (until == null) return;
+    _cooldownTimer?.cancel();
+    final remaining = until.difference(DateTime.now());
+    _coolingDown = remaining > Duration.zero;
+    if (_coolingDown) {
+      _cooldownTimer = Timer(remaining, () {
+        if (mounted) setState(() => _coolingDown = false);
+      });
+    }
+  }
+
+  void _recordCache(ExerciseApiResponse response, {bool append = false}) {
+    if (!append) _cacheNotice = null;
+    if (response.isStale) {
+      _cacheNotice =
+          'Cache / offline — data tersimpan '
+          '${response.cachedAt!.toLocal()}, mungkin sudah usang. '
+          '${response.fallbackError?.message ?? ''}';
+    }
+    _setCooldown(response.fallbackError);
+  }
 
   @override
   void initState() {
@@ -100,6 +130,14 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
 
   Future<ExerciseApiResponse> _fetchInitial() async {
     final generation = ++_generation;
+    if (_catalogSearch != _searchQuery) {
+      _loadedExercises.clear();
+      _nextCursor = null;
+      _hasNextPage = false;
+      _totalServerCount = 0;
+      _cacheNotice = null;
+    }
+    _catalogSearch = _searchQuery;
     _isRefreshing = true;
     _isLoadingMore = false;
     _refreshError = null;
@@ -112,6 +150,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
         name: _searchQuery.isNotEmpty ? _searchQuery : null,
       );
       if (!mounted || generation != _generation) return res;
+      _recordCache(res);
       _loadedExercises.clear();
       _appendUnique(res.exercises);
       _nextCursor = res.nextCursor;
@@ -121,6 +160,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
     } catch (e) {
       if (mounted && generation == _generation) {
         _refreshError = e is ApiException ? e.message : e.toString();
+        if (e is ApiException) _setCooldown(e);
       }
       rethrow;
     } finally {
@@ -131,7 +171,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
   }
 
   void _loadExercises() {
-    if (_isRefreshing) return;
+    if (_isRefreshing || _coolingDown) return;
     setState(() {
       _exercisesFuture = _fetchInitial();
     });
@@ -139,6 +179,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
 
   Future<void> _loadMore() async {
     if (_isRefreshing ||
+        _coolingDown ||
         _isLoadingMore ||
         !_hasNextPage ||
         _nextCursor == null) {
@@ -157,11 +198,12 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
         after: _nextCursor,
         bodyPart: _resolveBodyPartParam(),
         targetMuscle: _resolveTargetMuscleParam(),
-        name: _searchQuery.isNotEmpty ? _searchQuery : null,
+        name: _catalogSearch.isNotEmpty ? _catalogSearch : null,
       );
       if (!mounted || generation != _generation) return;
       setState(() {
         _appendUnique(res.exercises);
+        _recordCache(res, append: true);
         _nextCursor = res.nextCursor;
         _hasNextPage = res.hasNextPage;
         _totalServerCount = res.total;
@@ -172,12 +214,14 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
       setState(() {
         _isLoadingMore = false;
         _loadMoreError = e is ApiException ? e.message : e.toString();
+        if (e is ApiException) _setCooldown(e);
       });
     }
   }
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     searchController.dispose();
     if (widget.apiService == null) {
       _apiService.dispose();
@@ -208,7 +252,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
           IconButton(
             tooltip: 'Segarkan latihan',
             icon: const Icon(Icons.refresh, color: Colors.black),
-            onPressed: _isRefreshing ? null : _loadExercises,
+            onPressed: _isRefreshing || _coolingDown ? null : _loadExercises,
           ),
           if (widget.isPickerMode)
             IconButton(
@@ -283,6 +327,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                       _selectedBodyPart = part;
                       setState(() {
                         _loadedExercises.clear();
+                        _cacheNotice = null;
                         _nextCursor = null;
                         _hasNextPage = false;
                         _totalServerCount = 0;
@@ -297,6 +342,16 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                         : "Data disediakan oleh ExerciseDB OSS / AscendAPI (Edukasi)",
                     style: const TextStyle(color: Colors.white54, fontSize: 11),
                   ),
+                  if (_cacheNotice != null)
+                    Text(
+                      _cacheNotice!,
+                      style: const TextStyle(color: Colors.amber),
+                    ),
+                  if (_coolingDown)
+                    const Text(
+                      'Jeda permintaan aktif. Coba lagi secara manual setelah jeda.',
+                      style: TextStyle(color: Colors.amber),
+                    ),
                 ],
               ),
             ),
@@ -314,7 +369,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                         style: const TextStyle(color: Colors.redAccent),
                       ),
                       TextButton(
-                        onPressed: _loadExercises,
+                        onPressed: _coolingDown ? null : _loadExercises,
                         child: const Text('Coba Lagi'),
                       ),
                     ],
@@ -323,9 +378,11 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                 );
                 if (snapshot.connectionState == ConnectionState.waiting &&
                     _loadedExercises.isEmpty) {
-                  return Center(
-                    child: CircularProgressIndicator(color: accentColor),
-                  );
+                  return _generation == 1
+                      ? Center(
+                          child: CircularProgressIndicator(color: accentColor),
+                        )
+                      : LinearProgressIndicator(color: accentColor);
                 }
 
                 if (snapshot.hasError && _loadedExercises.isEmpty) {
@@ -361,7 +418,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                               borderRadius: BorderRadius.circular(20),
                             ),
                           ),
-                          onPressed: _loadExercises,
+                          onPressed: _coolingDown ? null : _loadExercises,
                           icon: const Icon(Icons.refresh, color: Colors.black),
                           label: const Text(
                             "Coba Lagi",
@@ -419,7 +476,9 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
                               foregroundColor: accentColor,
                               side: BorderSide(color: accentColor),
                             ),
-                            onPressed: _isRefreshing ? null : _loadExercises,
+                            onPressed: _isRefreshing || _coolingDown
+                                ? null
+                                : _loadExercises,
                             child: const Text("Muat Ulang"),
                           ),
                         ],
@@ -578,7 +637,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
             ),
             const SizedBox(height: 8),
             ElevatedButton(
-              onPressed: _loadMore,
+              onPressed: _coolingDown ? null : _loadMore,
               style: ElevatedButton.styleFrom(backgroundColor: accentColor),
               child: const Text(
                 'Coba Lagi',
@@ -594,7 +653,7 @@ class _ListAllExercisePageState extends State<ListAllExercisePage> {
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Center(
         child: ElevatedButton.icon(
-          onPressed: _loadMore,
+          onPressed: _coolingDown ? null : _loadMore,
           style: ElevatedButton.styleFrom(
             backgroundColor: accentColor,
             foregroundColor: Colors.black,

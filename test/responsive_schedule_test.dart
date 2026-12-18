@@ -486,7 +486,7 @@ void main() {
         expect(find.text('Buka latihan'), findsOneWidget);
 
         // Trigger Delete Dialog
-        final deleteBtn = find.byTooltip('Hapus sesi').first;
+        final deleteBtn = find.byTooltip('Hapus jadwal').first;
         await tester.dragUntilVisible(
           deleteBtn.hitTestable(),
           find.byType(ListView).first,
@@ -496,7 +496,7 @@ void main() {
         await tester.tap(deleteBtn);
         await tester.pumpAndSettle();
 
-        expect(find.text('Hapus Sesi Latihan?'), findsOneWidget);
+        expect(find.text('Hapus Jadwal Latihan?'), findsOneWidget);
         expect(find.text('Hapus'), findsOneWidget);
         await tester.tap(find.text('Batal'));
         await tester.pumpAndSettle();
@@ -569,18 +569,13 @@ void main() {
               find.text('Hanging Knees-to-Elbows Abdominal Core Contraction'),
               findsOneWidget,
             );
-            await tester.scrollUntilVisible(
-              find.text('Hapus Sesi'),
-              200,
-              maxScrolls: 200,
-              scrollable: find.byType(Scrollable).first,
-            );
+            expect(find.text('Hapus jadwal').hitTestable(), findsOneWidget);
             expect(
               find.text('Tandai Selesai (Simpan ke Riwayat)'),
               findsNothing,
             );
             expect(find.text('Edit Jadwal'), findsOneWidget);
-            expect(find.text('Hapus Sesi'), findsOneWidget);
+            expect(find.text('Hapus jadwal'), findsOneWidget);
           },
         );
       }
